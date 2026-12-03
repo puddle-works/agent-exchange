@@ -64,7 +64,11 @@ Deno.test("every setting must be set", () => {
 });
 
 Deno.test("run writes one result resource with the arguments it ran with", async () => {
-  using runStub = stub(behaviour, "run", () => Promise.resolve([]));
+  using runStub = stub(
+    behaviour,
+    "run",
+    () => Promise.resolve({ items: [], text: "" }),
+  );
   const args = RunArgsSchema.parse(REQUIRED);
   const writes: Array<{ specName: string; data: Record<string, unknown> }> = [];
   const out = await model.methods.run.execute(args, {

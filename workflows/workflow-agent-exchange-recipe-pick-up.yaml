@@ -1,0 +1,23 @@
+id: 62d2f846-4688-4269-a598-02234b7dd6c9
+name: "@puddleworks/agent-exchange-recipe-pick-up"
+description: >-
+  Pick up the last thing from Capture: claim the newest open Capture handoff to
+  factory, or else hand and claim the most recently agreed request you are on.
+  The puddlerouterRecipe tag is the recipe puddlerouter reads: the phrasing it
+  matches (a regex that must match the whole turn), the data to show and how.
+  It calls the same method as this workflow's one step, with number 0.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+  puddlerouterRecipe: '{"id":"agent-exchange-pick-up","extension":"@puddleworks/agent-exchange","pattern":"^pick up the last thing from capture(?: ?[?.!]+)?$","dataName":"result","inputs":{},"each":{"path":"items","line":"{name} #{number} {title}"},"template":"{text}","empty":"Nothing to pick up: no open handoff for factory and no agreed request you''re on.","source":{"url":"http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e","version":1}}'
+jobs:
+  - name: main
+    steps:
+      - name: run
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: run
+          inputs:
+            number: 0

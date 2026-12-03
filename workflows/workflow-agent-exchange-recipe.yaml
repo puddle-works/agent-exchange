@@ -1,0 +1,31 @@
+id: ae1c9fe3-8169-470d-b8da-9c56463e83e4
+name: "@puddleworks/agent-exchange-recipe"
+description: >-
+  Hand Capture request #N to factory: export its agreed outcome spec and open a
+  handoff to factory with its path. The puddlerouterRecipe tag is the recipe
+  puddlerouter reads: the phrasing it matches (a regex that must match the
+  whole turn), the data to show and how. It calls the same method as this
+  workflow's one step.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+  puddlerouterRecipe: '{"id":"agent-exchange-hand","extension":"@puddleworks/agent-exchange","pattern":"^hand #?([1-9][0-9]*) to factory(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","source":{"url":"http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e","version":1}}'
+inputs:
+  type: object
+  properties:
+    number:
+      type: integer
+      description: "The Capture request to hand to factory, such as 42."
+  required:
+    - number
+jobs:
+  - name: main
+    steps:
+      - name: run
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: run
+          inputs:
+            number: ${{ inputs.number }}

@@ -12,3 +12,7 @@ models:
   - agent_exchange.ts
 workflows:
   - workflow-agent-exchange.yaml
+  - workflow-agent-exchange-recipe.yaml
+  - workflow-agent-exchange-recipe-pick-up.yaml
+labels:
+  - puddlerouter-recipe
