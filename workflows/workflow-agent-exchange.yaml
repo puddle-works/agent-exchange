@@ -1,0 +1,35 @@
+id: c522d561-b894-4c60-9192-0fb964554439
+name: "@puddleworks/agent-exchange"
+description: "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, and run fresh herdr reviewers or workers whose replies are recorded there."
+version: 1
+tags:
+  puddle: "true"
+  maxReruns: "5"
+  maxWallClock: "30m"
+
+inputs:
+  type: object
+  properties:
+    number:
+      type: integer
+      description: "The Capture request to hand to factory, such as 42. Leave it at 0 to pick up the last thing instead: the newest open handoff to factory, or else the most recently agreed request you are on."
+      default: 0
+  required: []
+
+jobs:
+  - name: main
+    description: "Run agent-exchange once with the user's inputs."
+    dependsOn: []
+    weight: 0
+    steps:
+      - name: run
+        description: "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up."
+        dependsOn: []
+        weight: 0
+        allowFailure: false
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: run
+          inputs:
+            number: ${{ inputs.number }}

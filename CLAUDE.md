@@ -77,3 +77,78 @@ It holds one puddle: one extension with one bounded purpose.
 
 [adr]: https://github.com/puddle-works/puddleworks-apps/blob/main/docs/adr/ADR-004-one-repo-per-puddle.md
 [ui]: https://github.com/puddle-works/puddleworks-capture/blob/main/docs/adr/ADR-006-preact-on-the-server.md
+
+<!-- BEGIN puddleworks-factory app section -->
+# agent-exchange
+
+Hand work between Capture, Factory and herdr agents through the agent exchange. Built by puddleworks-factory from the app spec `agent-exchange`;
+the specification below was agreed before it was handed over.
+
+Spec: [where it was agreed](http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e), version 1, hash `8bcb2d14c64c23c316767614411ec36ac06d301c866b3cb9e9f67a1a718dc71d`.
+
+## Bounded purpose
+
+Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, and run fresh herdr reviewers or workers whose replies are recorded there.
+
+## Inputs (the run form)
+
+- `number` (integer, `0`) — The Capture request to hand to factory, such as 42. Leave it at 0 to pick up the last thing instead: the newest open handoff to factory, or else the most recently agreed request you are on.
+
+## Settings (set once per model instance)
+
+- `exchangeDir` — Absolute path of the agent exchange Git repo, such as ~/git/agent-exchange expanded.
+- `captureRepoDir` — Absolute path of the swamp repo that runs Capture (the desk).
+- `captureAs` — Your email in Capture's people list; Capture commands act as this person.
+- `sender` — The exchange name handoffs come from, such as capture: they are written under in/from-<sender>/.
+- `hcBin` — The herdr-core binary or its hc alias.
+- `agentTemplate` — The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker.
+- `agentCwd` — Working directory the herdr agent starts in.
+
+## Output
+
+The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.
+
+## Out of scope
+
+- Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.
+- Starting the build automatically. start_building stays a separate step that the owner chooses.
+- Changes to the hc role templates or to the Nightwire Exchange panel.
+- A remote for the exchange, or pushing it anywhere.
+
+Anything on this list, or anything beyond the purpose above, needs a new
+spec. Do not add it here, and do not add permissions or secrets the
+settings above do not name.
+
+## Finishing the draft
+
+1. Replace the `run` stub in `extensions/models/agent_exchange.ts` with the
+   real behaviour. Keep the argument names: the workflow and the run form
+   depend on them.
+2. Give `ResultSchema.items` the shape of the output above, and add tests for
+   the behaviour to `extensions/models/agent_exchange_test.ts`. Leave the
+   generated tests as they are: they stub `run`, so they keep passing. Tests
+   of the behaviour call `run` directly with working settings.
+3. If the tests need permissions (`--allow-read`, `--allow-net`, …), add the
+   same flags to the "Test it" command in `README.md` and to the test commands
+   in `.github/workflows/ci.yml`, and, if the repo has a `Makefile`, to its
+   `test` target.
+4. `deno check` and `deno test` must pass before review.
+
+A web UI is Preact rendered on the server, written with `h()` in `.ts`,
+because the swamp registry rejects `.tsx`. The Factory's viewer works this
+way.
+
+## Recipe
+
+These phrases were agreed for this app:
+
+- "pick up the last thing from capture": The newest open handoff addressed to factory, now claimed: its request number, title and the outcome spec's path. If there is no handoff, the most recently agreed request the owner is on, picked up the same way.
+- "hand #42 to factory": Request #42's agreed outcome spec is exported, and a handoff to factory is opened with its path. The answer gives the handoff's path and names start_building as the next step.
+
+No recipe was drafted, so they don't reach it yet. The phrase "pick up the last thing from capture" doesn't show where the piece "number" goes.
+
+If the app can answer them with one method after all, write
+`workflows/workflow-agent-exchange-recipe.yaml` by hand, list it in `manifest.yaml` and
+label the manifest `puddlerouter-recipe`. Readiness then checks it.
+
+<!-- END puddleworks-factory app section -->

@@ -1,0 +1,91 @@
+{
+  "apiVersion": "puddleworks.dev/app-spec/v1",
+  "kind": "AppSpec",
+  "name": "agent-exchange",
+  "title": "Hand work between Capture, Factory and herdr agents through the agent exchange",
+  "specification": {
+    "purpose": "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, and run fresh herdr reviewers or workers whose replies are recorded there.",
+    "inputs": [
+      {
+        "name": "number",
+        "type": "integer",
+        "description": "The Capture request to hand to factory, such as 42. Leave it at 0 to pick up the last thing instead: the newest open handoff to factory, or else the most recently agreed request you are on.",
+        "required": false,
+        "default": 0
+      }
+    ],
+    "output": "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.",
+    "outOfScope": [
+      "Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.",
+      "Starting the build automatically. start_building stays a separate step that the owner chooses.",
+      "Changes to the hc role templates or to the Nightwire Exchange panel.",
+      "A remote for the exchange, or pushing it anywhere."
+    ],
+    "settings": [
+      {
+        "name": "exchangeDir",
+        "description": "Absolute path of the agent exchange Git repo, such as ~/git/agent-exchange expanded.",
+        "sensitive": false
+      },
+      {
+        "name": "captureRepoDir",
+        "description": "Absolute path of the swamp repo that runs Capture (the desk).",
+        "sensitive": false
+      },
+      {
+        "name": "captureAs",
+        "description": "Your email in Capture's people list; Capture commands act as this person.",
+        "sensitive": false
+      },
+      {
+        "name": "sender",
+        "description": "The exchange name handoffs come from, such as capture: they are written under in/from-<sender>/.",
+        "sensitive": false
+      },
+      {
+        "name": "hcBin",
+        "description": "The herdr-core binary or its hc alias.",
+        "sensitive": false
+      },
+      {
+        "name": "agentTemplate",
+        "description": "The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker.",
+        "sensitive": false
+      },
+      {
+        "name": "agentCwd",
+        "description": "Working directory the herdr agent starts in.",
+        "sensitive": false
+      }
+    ],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "pick up the last thing from capture",
+          "answer": "The newest open handoff addressed to factory, now claimed: its request number, title and the outcome spec's path. If there is no handoff, the most recently agreed request the owner is on, picked up the same way."
+        },
+        {
+          "phrase": "hand #42 to factory",
+          "answer": "Request #42's agreed outcome spec is exported, and a handoff to factory is opened with its path. The answer gives the handoff's path and names start_building as the next step."
+        }
+      ],
+      "pieces": [
+        {
+          "name": "number",
+          "shape": "int"
+        }
+      ],
+      "whenEmpty": "Nothing to pick up: no open handoff for factory and no agreed request you're on."
+    },
+    "recordedBy": "Mark Ellens",
+    "recordedAt": "2026-12-03T14:49:29.511Z"
+  },
+  "delivery": {
+    "method": "packaged_script"
+  },
+  "source": {
+    "url": "http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e",
+    "version": 1,
+    "specHash": "8bcb2d14c64c23c316767614411ec36ac06d301c866b3cb9e9f67a1a718dc71d"
+  }
+}

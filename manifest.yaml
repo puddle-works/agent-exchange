@@ -1,0 +1,14 @@
+manifestVersion: 1
+name: "@puddleworks/agent-exchange"
+version: "2026.12.03.1"
+description: "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, and run fresh herdr reviewers or workers whose replies are recorded there."
+repository: "https://github.com/puddle-works/agent-exchange"
+license: MIT
+visibility: private
+additionalFiles:
+  - README.md
+  - LICENSE
+models:
+  - agent_exchange.ts
+workflows:
+  - workflow-agent-exchange.yaml
