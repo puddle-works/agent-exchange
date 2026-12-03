@@ -1229,9 +1229,11 @@ Deno.test("R1: the recipes run the agreed definition, show the text and the when
   assertEquals(pickUp.tag.inputs, {});
   assertEquals(pickUp.tag.each.path, "items");
   assertEquals(typeof pickUp.tag.each.line, "string");
+  // Each recipe's empty is the agreed whenEmpty, exactly: Factory's readiness
+  // and Capture both check it. The hand recipe always has text to show, so
+  // its empty is never what it answers.
   assertEquals(pickUp.tag.empty, WHEN_EMPTY);
-  // The hand recipe shows its own answer when nothing is opened.
-  assertEquals(hand.tag.empty, undefined);
+  assertEquals(hand.tag.empty, WHEN_EMPTY);
 });
 
 Deno.test("R1: both recipe workflows are listed in the manifest with the recipe label", async () => {

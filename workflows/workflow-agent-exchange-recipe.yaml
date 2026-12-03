@@ -10,7 +10,7 @@ version: 1
 tags:
   maxReruns: "3"
   maxWallClock: "2m"
-  puddlerouterRecipe: '{"id":"agent-exchange-hand","extension":"@puddleworks/agent-exchange","pattern":"^hand #?([1-9][0-9]*) to factory(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","source":{"url":"http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e","version":1}}'
+  puddlerouterRecipe: '{"id":"agent-exchange-hand","extension":"@puddleworks/agent-exchange","pattern":"^hand #?([1-9][0-9]*) to factory(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","empty":"Nothing to pick up: no open handoff for factory and no agreed request you''re on.","source":{"url":"http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e","version":1}}'
 inputs:
   type: object
   properties:
