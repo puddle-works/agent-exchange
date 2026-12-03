@@ -1,0 +1,109 @@
+{
+  "criteria": [
+    {
+      "id": "R1",
+      "tests": [
+        "R1: each agreed phrase reaches exactly one recipe, with its inputs",
+        "R1: the recipes run the agreed definition, show the text and the whenEmpty line",
+        "R1: both recipe workflows are listed in the manifest with the recipe label",
+        "R7: with nothing to pick up, the answer is the whenEmpty line exactly",
+        "R7: pick-up claims the newest open Capture handoff and names it"
+      ],
+      "manual": {
+        "check": "Factory readiness (@puddleworks/puddleworks-factory 2026.12.03.1), run from ~/dev/builder-workbench at content 0a6d5bb6c8a5 (commit 9c50e013709a8151d336058ddc449c79ff85f73b), sent both agreed phrases, \"pick up the last thing from capture\" and \"hand #42 to factory\", through @puddleworks/recipes in a throwaway swamp repo: 2 of 2 routed to this app's recipes, with no model call (record readiness-agent-exchange, assessedAt 2026-12-03T19:50:29Z, read by the round 2 reviewer). Readiness did not run the app: what the recipes answer is checked by the tests above, and the engine's render (puddlerecipes extensions/models/_lib/config.ts) shows {text}, the each lines, or empty for an empty list. Still to do after publish (step 13), and not part of this pass: the same phrase live in a Claude Code session on the desk.",
+        "by": "Factory readiness (run), round 2 Herdr reviewer (read the record)",
+        "passed": true
+      }
+    },
+    {
+      "id": "R2",
+      "tests": [
+        "R2: open, claim and close each commit one record and leave the exchange clean",
+        "R2: something else already staged stays staged and uncommitted",
+        "R2: a failed commit leaves the tree, the index and HEAD exactly as before",
+        "R2: a failed commit never deletes a record that is already committed",
+        "R2: refusals write nothing",
+        "R2: a sender setting with a slash is refused",
+        "R6: hand #42 to factory writes the spec and an open handoff in one commit",
+        "R7: close writes ack.md with the build result's path"
+      ]
+    },
+    {
+      "id": "R3",
+      "tests": [
+        "R3: list gives the open handoffs only, newest first, from any sender",
+        "R3: an exchange with nothing for that name lists nothing"
+      ]
+    },
+    {
+      "id": "R4",
+      "tests": [
+        "R4: invokeAndParse starts a fresh agent, returns its JSON reply and ends it",
+        "R4: the agent's name fits hc's rule",
+        "R4: a reviewer's verdict is committed: ready and minor_revision pass, the rest fail",
+        "R4: a worker's reply commits no verdict file",
+        "R4: a failed verdict commit still returns the parsed reply and says so",
+        "R4: a check-in or a message wake-up loops until the reply",
+        "R4: no reply file but JSON in the history is parsed from there",
+        "R4: bad JSON fails and the agent is still ended",
+        "R4: a timeout fails and the agent is still ended",
+        "R4: a first message that was not sent fails, naming the dialog",
+        "R4: an agent blocked at a prompt fails as waiting at a prompt",
+        "R4: if hc run fails, the agent is still ended by its name"
+      ]
+    },
+    {
+      "id": "R5",
+      "tests": [
+        "R5: invokeAndParse takes what the Capture workflows pass and writes parsedResponse"
+      ],
+      "manual": {
+        "check": "Live runs with real herdr agents in a scratch swamp repo, Capture unchanged: @puddleworks/capture-review-spec (claude-reviewer) recorded in ~/.factory-build/44e19b0f-c032-454e-818b-b9902c14860e/r4-review-run.json, status succeeded with read_spec, review and record_review succeeded, and its verdict committed to the scratch exchange r45-exchange (commit 5ae20c0 'capture: claude-reviewer verdict PASS ...'); @puddleworks/capture-stand-in (claude-worker) in r5-standin-run3.json, status succeeded with prompt, answer and record_turn succeeded. The reviewer read these files' statuses; it did not re-run them.",
+        "by": "lead (run), independent reviewer (read the records)",
+        "passed": true
+      }
+    },
+    {
+      "id": "R6",
+      "tests": [
+        "R6: hand #42 to factory writes the spec and an open handoff in one commit",
+        "R6: a title with ': ' and a newline reads back unchanged",
+        "R6: a request that is not agreed is refused and nothing is written",
+        "R6: an unknown request number says so",
+        "R6: a handoff that exists already is not opened again",
+        "R6: an exported spec file already in out/ is refused, not overwritten",
+        "R6: a negative number is refused"
+      ]
+    },
+    {
+      "id": "R7",
+      "tests": [
+        "R7: pick-up claims the newest open Capture handoff and names it",
+        "R7: pick-up skips a handoff whose request is no longer agreed at that version",
+        "R7: with no handoff, pick-up hands and claims the most recently agreed request the owner is on",
+        "R7: the fallback skips a request whose handoff for that version exists",
+        "R7: with nothing to pick up, the answer is the whenEmpty line exactly",
+        "R7: close writes ack.md with the build result's path",
+        "R6: a title with ': ' and a newline reads back unchanged"
+      ]
+    },
+    {
+      "id": "R8",
+      "tests": [],
+      "manual": {
+        "check": "puddle-works/puddleworks-factory PR #169 'Add a reviewers setting: subagent or herdr' merged 2026-12-03T16:35:40Z (merge commit 6ad6a60903c8861d4e197c770cd21403889e44da) and was released as @puddleworks/puddleworks-factory 2026.12.03.1 after two fresh Herdr release reviews (exchange workspaces/factory/out/factory/factory-release-2026.12.03.1-r1-verdict.md FAIL, -r2-verdict.md PASS on f8f5edd934f3edafe7baf64919912e6258b7145b). It is installed in ~/dev/builder-workbench (manifest version 2026.12.03.1), whose factory-build.json is {\"engine\": \"stagecraft\", \"reviewers\": \"herdr\"}. Its .claude/skills/factory-build/SKILL.md keeps subagent as the default (line 89) and adds the herdr path to step 6 (lines 596-608) and step 10 (lines 894-900): a fresh read-only Herdr terminal for each round, whose verdict the lead records in the exchange. Seen live in this build at step 10: round 1 by the fresh Herdr reviewer agent-exchange-r1 (t33), verdict committed as c1-code-verdict.md (56ae87e), and round 2 by a fresh Herdr reviewer (t36) started from claude-reviewer. Not seen live: step 6 with herdr (this build's plan reviews p1 and p2 ran before the release, as subagents) and a subagent run on the released version; those rest on the release reviews and the skill text.",
+        "by": "lead (release and runs), round 2 Herdr reviewer (read the PR, the installed skill and config, and the exchange records)",
+        "passed": true
+      }
+    },
+    {
+      "id": "R9",
+      "tests": [],
+      "manual": {
+        "check": "After publish (step 13), in ~/dev/puddleworks-desk: run swamp extension pull @puddleworks/agent-exchange, confirm the installed version is the released one (the manifest's version as published), and create the instances as the README's \"Create the instances\" section says: agent-exchange-model with swamp model create @puddleworks/agent-exchange agent-exchange-model and its --global-arg settings, then agent-exchange-reviewer (agentTemplate=claude-reviewer) and agent-exchange-agent (agentTemplate=claude-worker), created the same way. Not done at 9c50e013709a8151d336058ddc449c79ff85f73b: it needs the published version, and publishing comes only after readiness and the user's approval.",
+        "by": "lead, after publish",
+        "after": "publish"
+      }
+    }
+  ]
+}
