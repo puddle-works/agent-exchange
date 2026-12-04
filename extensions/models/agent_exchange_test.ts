@@ -86,15 +86,30 @@ Deno.test("run writes one result resource with the arguments it ran with", async
   assertEquals(ResultSchema.safeParse(writes[0].data).success, true);
 });
 
-Deno.test("the package is presented as a Herdr agent exchange that needs hc", async () => {
+Deno.test("the package is presented as a Herdr agent exchange that needs hc and Nightwire's templates", async () => {
   const root = new URL("../../", import.meta.url);
   const manifest = await Deno.readTextFile(new URL("manifest.yaml", root));
   const description = manifest.match(/^description: "(.*)"$/m)?.[1] ?? "";
   assertEquals(description.startsWith("Herdr agent exchange: "), true);
-  assertEquals(description.includes("needs Herdr (`hc`)"), true);
+  assertEquals(
+    description.endsWith("needs Herdr (`hc`) and Nightwire's role templates."),
+    true,
+  );
   const readme = await Deno.readTextFile(new URL("README.md", root));
-  const [title, opening] = readme.split("\n\n");
-  assertEquals(title.startsWith("# Herdr agent exchange"), true);
-  assertEquals(opening.includes("Herdr"), true);
-  assertEquals(opening.includes("`hc`"), true);
+  assertEquals(readme.startsWith("# Herdr agent exchange"), true);
+  const intro = readme.slice(0, readme.indexOf("\n## ")).replace(/\s+/g, " ");
+  for (
+    const needed of [
+      "`hcBin`",
+      "`hc`",
+      "`claude-reviewer`",
+      "`claude-worker`",
+      "https://github.com/jpisgeek/nightwire",
+      "sh extras/deploy-templates.sh",
+      "Exchange panel",
+    ]
+  ) {
+    assertEquals(intro.includes(needed), true, `the intro names ${needed}`);
+  }
+  assertEquals(/\bherdr agent/.test(readme), false, "Herdr is capitalised");
 });

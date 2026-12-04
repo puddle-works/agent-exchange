@@ -2,8 +2,13 @@
 
 A Herdr agent exchange: hand work between Capture, Factory and Herdr agents as
 handoffs committed to a Git exchange, and run fresh Herdr reviewers or workers
-whose replies are recorded there. It needs Herdr: its `hc` CLI (herdr-core) on
-the PATH, or named with the `hcBin` setting.
+whose replies are recorded there.
+
+Starting agents (`invokeAndParse`) needs Herdr: set `hcBin` to its `hc` CLI
+(herdr-core), and install the `claude-reviewer` and `claude-worker` role
+templates from [Nightwire](https://github.com/jpisgeek/nightwire) with
+`sh extras/deploy-templates.sh`, as its `INSTALL.md` says. Nightwire's Exchange
+panel shows the exchange.
 
 ## For the user
 
@@ -77,7 +82,7 @@ version 1, hash
 | `sender`         | The exchange name handoffs come from, such as `capture`: they are written under `in/from-<sender>/`, and other records under `workspaces/<sender>/out/<sender>/`. |
 | `hcBin`          | The herdr-core binary or its `hc` alias.                                                                                                                          |
 | `agentTemplate`  | The hc template `invokeAndParse` starts: `claude-reviewer` (its verdict is committed to the exchange) or `claude-worker`.                                         |
-| `agentCwd`       | Working directory the herdr agent starts in.                                                                                                                      |
+| `agentCwd`       | Working directory the Herdr agent starts in.                                                                                                                      |
 
 ### Methods
 
@@ -105,7 +110,7 @@ is the answer.
   a path that does not exist.
 - `list(to)`: the open handoffs for `to` (a `syn.md` and no `syn-ack.md`), from
   any sender, newest first by the commit that added the `syn.md`.
-- `invokeAndParse(prompt, tags)`: start a fresh herdr agent
+- `invokeAndParse(prompt, tags)`: start a fresh Herdr agent
   (`hc run --bg --no-parent --name ax-<random> --cwd <agentCwd> <agentTemplate>`),
   asking it to write its JSON reply to a temp file outside every repo with one
   shell command. It waits with `hc wait`, parses the reply (from the file, or
