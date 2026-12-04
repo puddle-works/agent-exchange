@@ -1,8 +1,9 @@
-# Hand work between Capture, Factory and herdr agents through the agent exchange
+# Herdr agent exchange: hand work between Capture, Factory and Herdr agents
 
-Hand work between Capture, Factory and herdr agents as handoffs committed to the
-agent exchange, and run fresh herdr reviewers or workers whose replies are
-recorded there.
+A Herdr agent exchange: hand work between Capture, Factory and Herdr agents as
+handoffs committed to a Git exchange, and run fresh Herdr reviewers or workers
+whose replies are recorded there. It needs Herdr: its `hc` CLI (herdr-core) on
+the PATH, or named with the `hcBin` setting.
 
 ## For the user
 

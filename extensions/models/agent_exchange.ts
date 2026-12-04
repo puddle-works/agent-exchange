@@ -1,7 +1,7 @@
 /**
- * @puddleworks/agent-exchange — Hand work between Capture, Factory and herdr agents through the agent exchange
+ * @puddleworks/agent-exchange — Herdr agent exchange: hand work between Capture, Factory and Herdr agents
  *
- * Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, and run fresh herdr reviewers or workers whose replies are recorded there.
+ * Hand work between Capture, Factory and Herdr agents as handoffs committed to a Git exchange, and run fresh Herdr reviewers or workers whose replies are recorded there. Needs Herdr (`hc`).
  *
  * Output: The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.
  *
