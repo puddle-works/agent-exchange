@@ -100,9 +100,11 @@
       "id": "R9",
       "tests": [],
       "manual": {
-        "check": "After publish (step 13), in ~/dev/puddleworks-desk: run swamp extension pull @puddleworks/agent-exchange, confirm the installed version is the released one (the manifest's version as published), and create the instances as the README's \"Create the instances\" section says: agent-exchange-model with swamp model create @puddleworks/agent-exchange agent-exchange-model and its --global-arg settings, then agent-exchange-reviewer (agentTemplate=claude-reviewer) and agent-exchange-agent (agentTemplate=claude-worker), created the same way. Not done at 9c50e013709a8151d336058ddc449c79ff85f73b: it needs the published version, and publishing comes only after readiness and the user's approval.",
-        "by": "lead, after publish",
-        "after": "publish"
+        "check": "After publish, in ~/dev/puddleworks-desk: swamp extension pull @puddleworks/agent-exchange; swamp extension list --json shows @puddleworks/agent-exchange 2026.12.03.1 (stable, pulled 2026-12-04T08:26:12Z), the same as the registry's latestVersion (swamp extension search agent-exchange) and the pulled manifest's version. Instances created as the README's \"Create the instances\" section says: swamp model create @puddleworks/agent-exchange agent-exchange-model with --global-arg exchangeDir=~/git/agent-exchange, captureRepoDir=~/dev/puddleworks-desk, captureAs=<captureAs>, sender=capture, hcBin=hc, agentTemplate=claude-reviewer, agentCwd=~/dev/puddleworks-desk; then agent-exchange-reviewer (agentTemplate=claude-reviewer) and agent-exchange-agent (agentTemplate=claude-worker) created the same way. swamp behavior get --json for all three gives type @puddleworks/agent-exchange, typeVersion 2026.12.03.1 and those arguments; their files are in models/@puddleworks/agent-exchange/.",
+        "by": "lead ran it (~/.factory-build/44e19b0f-c032-454e-818b-b9902c14860e/r9-run.md); an independent read-only reviewer confirmed it",
+        "passed": true,
+        "after": "publish",
+        "version": "2026.12.03.1"
       }
     }
   ]
