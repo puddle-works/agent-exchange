@@ -1,0 +1,1378 @@
+/**
+ * @puddleworks/agent-exchange — Herdr agent exchange: hand work between Capture, Factory and Herdr agents
+ *
+ * Hand work between Capture, Factory and Herdr agents as handoffs committed to a Git exchange, and run fresh Herdr reviewers or workers whose replies are recorded there. Needs Herdr (`hc`) and Nightwire's role templates.
+ *
+ * Output: The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.
+ *
+ * The exchange layout it reads and writes:
+ *
+ * - `workspaces/<to>/in/from-<sender>/<handoff>/syn.md` open, `syn-ack.md`
+ *   claimed, `ack.md` closed.
+ * - Every other record in `workspaces/<sender>/out/<sender>/`: the exported
+ *   spec `outcome-spec-<id>.v<version>.json`, and a reviewer's
+ *   `<tags>-<time>-verdict.md`.
+ *
+ * Each record is written as a new file (never over one that exists) and
+ * committed by itself straight away, with the exchange's own git identity.
+ * History is only added to.
+ *
+ * Out of scope:
+ * - Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.
+ * - Starting the build automatically. start_building stays a separate step that the owner chooses.
+ * - Changes to the hc role templates or to the Nightwire Exchange panel.
+ * - A remote for the exchange, or pushing it anywhere.
+ *
+ * @module
+ */
+import { z } from "npm:zod@4.6.7";
+
+/** Settings fixed once per model instance by the builder, not the person running it. */
+export const GlobalArgsSchema = z.object({
+  exchangeDir: z.string().min(1).describe(
+    "Absolute path of the agent exchange Git repo, such as ~/git/agent-exchange expanded.",
+  ),
+  captureRepoDir: z.string().min(1).describe(
+    "Absolute path of the swamp repo that runs Capture (the desk).",
+  ),
+  captureAs: z.string().min(1).describe(
+    "Your email in Capture's people list; Capture commands act as this person.",
+  ),
+  sender: z.string().min(1).describe(
+    "The exchange name handoffs come from, such as capture: they are written under in/from-<sender>/.",
+  ),
+  hcBin: z.string().min(1).describe("The herdr-core binary or its hc alias."),
+  agentTemplate: z.string().min(1).describe(
+    "The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker.",
+  ),
+  agentCwd: z.string().min(1).describe(
+    "Working directory the herdr agent starts in.",
+  ),
+});
+/** The settings, as the run method receives them. */
+export type GlobalArgs = z.infer<typeof GlobalArgsSchema>;
+
+/** Arguments for `run` — one per specification input. */
+export const RunArgsSchema = z.object({
+  number: z.number().int().default(0).describe(
+    "The Capture request to hand to factory, such as 42. Leave it at 0 to pick up the last thing instead: the newest open handoff to factory, or else the most recently agreed request you are on.",
+  ),
+});
+/** The inputs of one run. */
+export type RunArgs = z.infer<typeof RunArgsSchema>;
+
+const to = z.string().describe(
+  "Who the handoff is addressed to, such as factory: workspaces/<to>/in/.",
+);
+const handoff = z.string().describe(
+  "The handoff's folder name, such as request-42-v1.",
+);
+
+/** Arguments for `open`. */
+export const OpenArgsSchema = z.object({
+  to,
+  handoff,
+  body: z.string().describe("The brief: what syn.md says."),
+});
+/** Arguments for `claim`. */
+export const ClaimArgsSchema = z.object({ to, handoff });
+/** Arguments for `close`. */
+export const CloseArgsSchema = z.object({
+  to,
+  handoff,
+  buildResult: z.string().describe(
+    "Absolute path of the build result the build recorded (record_build_result); ~/ is expanded.",
+  ),
+});
+/** Arguments for `list`. */
+export const ListArgsSchema = z.object({ to });
+/** Arguments for `invokeAndParse`, as Capture's review and stand-in workflows pass them. */
+export const InvokeArgsSchema = z.object({
+  prompt: z.string().min(1).describe("What the agent is asked."),
+  tags: z.record(z.string(), z.coerce.string()).default({}).describe(
+    "Labels for the run, such as capture-request: <id>; they name the verdict file.",
+  ),
+});
+
+/** One handoff in an answer. */
+export const ItemSchema = z.object({
+  to: z.string(),
+  from: z.string(),
+  name: z.string(),
+  /** The handoff's folder, relative to the exchange. */
+  path: z.string(),
+  state: z.enum(["open", "claimed", "closed"]),
+  number: z.number().int().optional(),
+  title: z.string().optional(),
+  /** The outcome spec's absolute path. */
+  spec: z.string().optional(),
+  /** The exchange commit that wrote this record, when this run wrote one. */
+  commit: z.string().optional(),
+});
+/** One handoff in an answer. */
+export type Item = z.infer<typeof ItemSchema>;
+
+/**
+ * One run's result. The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.
+ */
+export const ResultSchema = z.object({
+  /** The method's own arguments: each method writes its own. */
+  args: z.record(z.string(), z.unknown()),
+  items: z.array(ItemSchema),
+  text: z.string(),
+  ranAt: z.iso.datetime(),
+});
+/** One run's result, as written to the result resource. */
+export type Result = z.infer<typeof ResultSchema>;
+
+/** What invokeAndParse writes; Capture's workflows read `parsedResponse`. */
+export const ResponseSchema = z.object({
+  parsedResponse: z.record(z.string(), z.unknown()),
+  rawResponse: z.string(),
+  terminal: z.string(),
+  tags: z.record(z.string(), z.string()),
+  verdictFile: z.string().optional(),
+  commit: z.string().optional(),
+  commitError: z.string().optional(),
+  ranAt: z.iso.datetime(),
+});
+/** What invokeAndParse returns and writes. */
+export type Response = z.infer<typeof ResponseSchema>;
+
+/** What a method's behaviour returns. */
+export interface Answer {
+  items: Item[];
+  text: string;
+}
+
+// ------------------------------------------------------------ outside calls
+
+/** Result of one command. */
+export interface Ran {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+/** Runs one program with these arguments (never through a shell). */
+export type Exec = (args: string[]) => Promise<Ran>;
+
+/** Everything outside the model: injected so tests can fake swamp and hc. */
+export interface Deps {
+  /** `git -C <exchangeDir> …` */
+  git: Exec;
+  /** `swamp …` */
+  swamp: Exec;
+  /** `<hcBin> …` */
+  hc: Exec;
+  now: () => Date;
+  /** A short random suffix for an agent's name. */
+  suffix: () => string;
+  limits: {
+    /** Seconds each `hc wait` may take before it checks in. */
+    waitSeconds: number;
+    /** How long invokeAndParse waits for a reply in all. */
+    totalMs: number;
+  };
+}
+
+async function exec(
+  program: string,
+  args: string[],
+  timeoutMs: number,
+): Promise<Ran> {
+  const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  try {
+    // swamp-quality-ignore deno-command: the exchange is a Git repo, Capture is read through the swamp CLI and agents are started with hc; arguments are passed as an array, never through a shell
+    const out = await new Deno.Command(program, {
+      args,
+      stdin: "null",
+      stdout: "piped",
+      stderr: "piped",
+      signal: AbortSignal.timeout(timeoutMs),
+    }).output();
+    return {
+      code: out.code,
+      stdout: decode(out.stdout),
+      stderr: decode(out.stderr),
+    };
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    return { code: -1, stdout: "", stderr: `${program}: ${why}` };
+  }
+}
+
+/** The router allows a recipe 15 s; each swamp read stays well inside it. */
+const SWAMP_TIMEOUT_MS = 8000;
+const GIT_TIMEOUT_MS = 10_000;
+const HC_TIMEOUT_MS = 30_000;
+
+function realDeps(settings: GlobalArgs): Deps {
+  const waitSeconds = 60;
+  return {
+    git: (args) =>
+      exec("git", ["-C", settings.exchangeDir, ...args], GIT_TIMEOUT_MS),
+    swamp: (args) => exec("swamp", args, SWAMP_TIMEOUT_MS),
+    hc: (args) =>
+      exec(
+        settings.hcBin,
+        args,
+        args[0] === "wait" ? (waitSeconds + 30) * 1000 : HC_TIMEOUT_MS,
+      ),
+    now: () => new Date(),
+    suffix,
+    limits: { waitSeconds, totalMs: 25 * 60_000 },
+  };
+}
+
+/** Eight random letters and digits: `ax-` plus these fits hc's name rule. */
+function suffix(): string {
+  const abc = "abcdefghijklmnopqrstuvwxyz0123456789";
+  return Array.from(
+    crypto.getRandomValues(new Uint8Array(8)),
+    (b) => abc[b % abc.length],
+  ).join("");
+}
+
+// ---------------------------------------------------------------- the layout
+
+const NAME = /^[a-z0-9][a-z0-9._-]*$/;
+const RECIPIENT = "factory";
+const WHEN_EMPTY =
+  "Nothing to pick up: no open handoff for factory and no agreed request you're on.";
+const REQUEST_HANDOFF = /^request-([1-9][0-9]*)-v([1-9][0-9]*)$/;
+
+function checkName(what: string, value: string): string {
+  if (!NAME.test(value) || value.includes("..")) {
+    throw new Error(
+      `${what} must be lowercase letters, digits, '.', '_' or '-', with no '/' or '..': ${
+        JSON.stringify(value)
+      }`,
+    );
+  }
+  return value;
+}
+
+const inbox = (recipient: string) => `workspaces/${recipient}/in`;
+const handoffDir = (recipient: string, from: string, name: string) =>
+  `${inbox(recipient)}/from-${from}/${name}`;
+const outbox = (sender: string) => `workspaces/${sender}/out/${sender}`;
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await Deno.lstat(path);
+    return true;
+  } catch (e) {
+    if (e instanceof Deno.errors.NotFound) return false;
+    throw e;
+  }
+}
+
+/** A handoff's state from the files in its folder. */
+async function stateOf(abs: string): Promise<Item["state"] | null> {
+  if (await exists(`${abs}/ack.md`)) return "closed";
+  if (await exists(`${abs}/syn-ack.md`)) return "claimed";
+  if (await exists(`${abs}/syn.md`)) return "open";
+  return null;
+}
+
+/** Every handoff of that name addressed to `recipient`, from any sender. */
+async function findHandoff(
+  dir: string,
+  recipient: string,
+  name: string,
+): Promise<Array<{ from: string; path: string }>> {
+  const found: Array<{ from: string; path: string }> = [];
+  try {
+    for await (const entry of Deno.readDir(`${dir}/${inbox(recipient)}`)) {
+      if (!entry.isDirectory || !entry.name.startsWith("from-")) continue;
+      const from = entry.name.slice("from-".length);
+      const path = handoffDir(recipient, from, name);
+      if (await exists(`${dir}/${path}/syn.md`)) found.push({ from, path });
+    }
+  } catch (e) {
+    if (!(e instanceof Deno.errors.NotFound)) throw e;
+  }
+  return found;
+}
+
+// ------------------------------------------------------------ writing records
+
+async function git(deps: Deps, args: string[]): Promise<string> {
+  const out = await deps.git(args);
+  if (out.code !== 0) {
+    throw new Error(
+      `git ${args[0]} failed in the exchange: ${
+        (out.stderr || out.stdout).trim().slice(0, 400)
+      }`,
+    );
+  }
+  return out.stdout;
+}
+
+/**
+ * Write new files and commit exactly them in one commit; returns its id.
+ *
+ * A path that exists is refused before anything is written. If the commit
+ * fails, each path that is not in HEAD is unstaged and removed, so the tree
+ * and the index are as they were; a path that is in HEAD (another agent's
+ * commit took it) is left alone.
+ */
+async function commitRecords(
+  dir: string,
+  deps: Deps,
+  files: Array<{ path: string; text: string }>,
+  message: string,
+): Promise<string> {
+  for (const f of files) {
+    if (await exists(`${dir}/${f.path}`)) {
+      throw new Error(
+        `${f.path} already exists in the exchange; nothing was written`,
+      );
+    }
+  }
+  const paths = files.map((f) => f.path);
+  const made: string[] = [];
+  const madeDirs: string[] = [];
+  try {
+    for (const f of files) {
+      const parts = f.path.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        const sub = `${dir}/${parts.slice(0, i).join("/")}`;
+        if (!(await exists(sub))) {
+          await Deno.mkdir(sub);
+          madeDirs.push(sub);
+        }
+      }
+      await Deno.writeTextFile(`${dir}/${f.path}`, f.text, { createNew: true });
+      made.push(f.path);
+    }
+    await git(deps, ["add", "--", ...paths]);
+    await git(deps, ["commit", "-q", "-m", message, "--", ...paths]);
+    return (await git(deps, ["rev-parse", "HEAD"])).trim();
+  } catch (e) {
+    for (const path of made) {
+      const inHead = await deps.git(["cat-file", "-e", `HEAD:${path}`]);
+      if (inHead.code === 0) continue;
+      await deps.git(["rm", "--cached", "-q", "--ignore-unmatch", "--", path]);
+      await Deno.remove(`${dir}/${path}`).catch(() => {});
+    }
+    for (const sub of madeDirs.reverse()) {
+      await Deno.remove(sub).catch(() => {});
+    }
+    const why = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `The exchange commit failed, so nothing was recorded: ${why}`,
+    );
+  }
+}
+
+// ------------------------------------------------------------- front matter
+
+/** The facts a Capture handoff's syn.md starts with. */
+interface Facts {
+  request: string;
+  number: number;
+  title: string;
+  version: number;
+  specHash: string;
+  /** The spec's path, relative to the exchange. */
+  spec: string;
+  page: string;
+}
+
+/** Front matter with every value as JSON, so no title can break it. */
+function frontMatter(facts: Facts): string {
+  const lines = Object.entries(facts).map(([k, v]) =>
+    `${k}: ${JSON.stringify(v)}`
+  );
+  return `---\n${lines.join("\n")}\n---\n`;
+}
+
+function readFacts(text: string): Facts | null {
+  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  if (!m) return null;
+  const facts: Record<string, unknown> = {};
+  for (const line of m[1].split("\n")) {
+    const at = line.indexOf(": ");
+    if (at < 1) return null;
+    try {
+      facts[line.slice(0, at)] = JSON.parse(line.slice(at + 2));
+    } catch {
+      return null;
+    }
+  }
+  const ok = typeof facts.request === "string" &&
+    Number.isInteger(facts.number) && typeof facts.spec === "string" &&
+    Number.isInteger(facts.version);
+  return ok ? facts as unknown as Facts : null;
+}
+
+/** A title on one line, with no terminal control characters, for answers. */
+function oneLine(text: string): string {
+  // deno-lint-ignore no-control-regex
+  return text.replace(/[\s\u0000-\u001f\u007f-\u009f]+/g, " ").trim();
+}
+
+// -------------------------------------------------------- open, claim, close
+
+/** Open a handoff: write and commit its syn.md. */
+export async function open(
+  args: z.infer<typeof OpenArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  const recipient = checkName("to", args.to);
+  const name = checkName("handoff", args.handoff);
+  const sender = checkName("sender", settings.sender);
+  if (args.body.trim() === "") throw new Error("The body is empty");
+  const path = handoffDir(recipient, sender, name);
+  if (await exists(`${settings.exchangeDir}/${path}`)) {
+    throw new Error(`The handoff ${path} already exists`);
+  }
+  const commit = await commitRecords(
+    settings.exchangeDir,
+    deps,
+    [{ path: `${path}/syn.md`, text: args.body }],
+    `${sender}: open ${name} for ${recipient}`,
+  );
+  return {
+    items: [{ to: recipient, from: sender, name, path, state: "open", commit }],
+    text: `Opened ${path}/syn.md (exchange commit ${commit.slice(0, 7)}).`,
+  };
+}
+
+async function onlyHandoff(
+  settings: GlobalArgs,
+  recipient: string,
+  name: string,
+): Promise<{ from: string; path: string }> {
+  const found = await findHandoff(settings.exchangeDir, recipient, name);
+  if (found.length === 0) {
+    throw new Error(`There is no handoff ${name} for ${recipient}`);
+  }
+  if (found.length > 1) {
+    throw new Error(
+      `${name} is a handoff for ${recipient} from more than one sender: ${
+        found.map((f) => f.from).join(", ")
+      }`,
+    );
+  }
+  return found[0];
+}
+
+async function claimAt(
+  settings: GlobalArgs,
+  deps: Deps,
+  recipient: string,
+  from: string,
+  name: string,
+): Promise<string> {
+  const path = handoffDir(recipient, from, name);
+  const state = await stateOf(`${settings.exchangeDir}/${path}`);
+  if (state !== "open") {
+    throw new Error(`The handoff ${path} is ${state ?? "missing"}, not open`);
+  }
+  return await commitRecords(
+    settings.exchangeDir,
+    deps,
+    [{
+      path: `${path}/syn-ack.md`,
+      text: `claimed by ${recipient}, ${deps.now().toISOString()}\n`,
+    }],
+    `${recipient}: claim ${name} from ${from}`,
+  );
+}
+
+/** Claim an open handoff: write and commit its syn-ack.md. */
+export async function claim(
+  args: z.infer<typeof ClaimArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  const recipient = checkName("to", args.to);
+  const name = checkName("handoff", args.handoff);
+  const { from, path } = await onlyHandoff(settings, recipient, name);
+  const commit = await claimAt(settings, deps, recipient, from, name);
+  return {
+    items: [{ to: recipient, from, name, path, state: "claimed", commit }],
+    text: `Claimed ${path} (exchange commit ${commit.slice(0, 7)}).`,
+  };
+}
+
+function expandHome(path: string): string {
+  if (!path.startsWith("~/")) return path;
+  const home = Deno.env.get("HOME");
+  if (!home) throw new Error("HOME is not set, so ~/ can't be expanded");
+  return `${home}/${path.slice(2)}`;
+}
+
+/** Close a claimed handoff: write and commit its ack.md with the build result's path. */
+export async function close(
+  args: z.infer<typeof CloseArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  const recipient = checkName("to", args.to);
+  const name = checkName("handoff", args.handoff);
+  const { from, path } = await onlyHandoff(settings, recipient, name);
+  const state = await stateOf(`${settings.exchangeDir}/${path}`);
+  if (state !== "claimed") {
+    throw new Error(
+      `The handoff ${path} is ${state}, not claimed: claim it before closing it`,
+    );
+  }
+  const wanted = expandHome(args.buildResult.trim());
+  if (!wanted.startsWith("/")) {
+    throw new Error(`buildResult must be an absolute path: ${wanted}`);
+  }
+  let buildResult: string;
+  try {
+    buildResult = await Deno.realPath(wanted);
+  } catch {
+    throw new Error(`The build result ${wanted} does not exist`);
+  }
+  const commit = await commitRecords(
+    settings.exchangeDir,
+    deps,
+    [{
+      path: `${path}/ack.md`,
+      text:
+        `closed by ${recipient}, ${deps.now().toISOString()}\n\nbuild result: ${buildResult}\n`,
+    }],
+    `${recipient}: close ${name} from ${from}`,
+  );
+  return {
+    items: [{ to: recipient, from, name, path, state: "closed", commit }],
+    text: `Closed ${path}: ack.md holds ${buildResult} (exchange commit ${
+      commit.slice(0, 7)
+    }).`,
+  };
+}
+
+// ------------------------------------------------------------------- list
+
+/** The open handoffs for `recipient`, newest first by the commit that added their syn.md. */
+async function openHandoffs(
+  deps: Deps,
+  recipient: string,
+): Promise<Item[]> {
+  const root = inbox(recipient);
+  const tree = await deps.git([
+    "ls-tree",
+    "-r",
+    "--name-only",
+    "HEAD",
+    "--",
+    root,
+  ]);
+  if (tree.code !== 0) {
+    if (/not a valid object name|bad revision/i.test(tree.stderr)) return [];
+    throw new Error(
+      `git ls-tree failed in the exchange: ${tree.stderr.trim()}`,
+    );
+  }
+  const files = new Set(tree.stdout.split("\n").filter(Boolean));
+  const log = await git(deps, [
+    "log",
+    "--diff-filter=A",
+    "--name-only",
+    "--format=",
+    "--",
+    root,
+  ]);
+  const order = new Map<string, number>();
+  for (const line of log.split("\n")) {
+    if (line && !order.has(line)) order.set(line, order.size);
+  }
+  const shape = new RegExp(
+    `^${root.replaceAll(".", "\\.")}/from-([^/]+)/([^/]+)/syn\\.md$`,
+  );
+  const items: Array<Item & { rank: number }> = [];
+  for (const file of files) {
+    const m = shape.exec(file);
+    if (!m) continue;
+    const path = file.slice(0, -"/syn.md".length);
+    if (files.has(`${path}/syn-ack.md`) || files.has(`${path}/ack.md`)) {
+      continue;
+    }
+    items.push({
+      to: recipient,
+      from: m[1],
+      name: m[2],
+      path,
+      state: "open",
+      rank: order.get(file) ?? Number.MAX_SAFE_INTEGER,
+    });
+  }
+  return items
+    .sort((a, b) => a.rank - b.rank || a.path.localeCompare(b.path))
+    .map(({ rank: _rank, ...item }) => item);
+}
+
+/** List a recipient's open handoffs, newest first. */
+export async function list(
+  args: z.infer<typeof ListArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  const recipient = checkName("to", args.to);
+  const items = await openHandoffs(deps, recipient);
+  const lines = items.map((i) => `${i.path} (from ${i.from})`);
+  return {
+    items,
+    text: items.length
+      ? [`${items.length} open for ${recipient}, newest first:`, ...lines].join(
+        "\n",
+      )
+      : `No open handoff for ${recipient}.`,
+  };
+}
+
+// --------------------------------------------------------- reading Capture
+
+const StoredRequestSchema = z.object({
+  id: z.string(),
+  number: z.number().int(),
+  title: z.string(),
+  status: z.string(),
+  specifications: z.array(
+    z.object({ version: z.number().int(), status: z.string() }).loose(),
+  ).default([]),
+  agreements: z.array(
+    z.object({ specVersion: z.number().int(), agreedAt: z.string() }).loose(),
+  ).default([]),
+}).loose();
+type StoredRequest = z.infer<typeof StoredRequestSchema>;
+
+/** The version a request is agreed at now, or null when it is not agreed. */
+function agreedVersion(r: StoredRequest): number | null {
+  if (r.status !== "agreed") return null;
+  return r.specifications.find((s) => s.status === "agreed")?.version ?? null;
+}
+
+function failed(what: string, out: Ran): Error {
+  return new Error(
+    `${what} failed (exit ${out.code}): ${
+      (out.stderr || out.stdout).trim().slice(0, 400)
+    }`,
+  );
+}
+
+/** Capture's stored requests, read without running Capture. */
+async function storedRequests(
+  settings: GlobalArgs,
+  deps: Deps,
+): Promise<StoredRequest[]> {
+  const out = await deps.swamp([
+    "data",
+    "query",
+    'modelName == "capture" && isLatest && specName == "request"',
+    "--repo-dir",
+    settings.captureRepoDir,
+    "--select",
+    "content",
+    "--json",
+  ]);
+  if (out.code !== 0) throw failed("Reading Capture's requests", out);
+  try {
+    return z.object({ results: z.array(StoredRequestSchema) })
+      .parse(JSON.parse(out.stdout)).results;
+  } catch {
+    throw new Error(
+      `Capture in ${settings.captureRepoDir} gave requests that can't be read`,
+    );
+  }
+}
+
+/** The data a nested `swamp behavior run … --json` wrote, by name. */
+function artifact(out: Ran, name: string): Record<string, unknown> {
+  // Skip any {"event": …} progress lines before the result.
+  const text = out.stdout.split("\n").filter((l) => !/^\{"event":/.test(l))
+    .join("\n");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("Capture's answer was not JSON");
+  }
+  const found = (parsed as { dataArtifacts?: unknown[] }).dataArtifacts?.find(
+    (a) => (a as { name?: unknown }).name === name,
+  ) as { attributes?: unknown } | undefined;
+  if (!found || typeof found.attributes !== "object" || !found.attributes) {
+    throw new Error(`Capture wrote no ${name}`);
+  }
+  return found.attributes as Record<string, unknown>;
+}
+
+/** The ids of the agreed requests the owner is on (Capture's list_requests). */
+async function mineAgreed(
+  settings: GlobalArgs,
+  deps: Deps,
+): Promise<Set<string>> {
+  const out = await deps.swamp([
+    "behavior",
+    "run",
+    "capture",
+    "list_requests",
+    "--repo-dir",
+    settings.captureRepoDir,
+    "--input",
+    "scope=mine",
+    "--input",
+    "status=agreed",
+    "--input",
+    `as=${settings.captureAs}`,
+    "--json",
+  ]);
+  if (out.code !== 0) throw failed("Capture's list_requests", out);
+  const items = artifact(out, "requests-mine-agreed").items;
+  if (!Array.isArray(items)) throw new Error("Capture's list has no items");
+  return new Set(
+    items.map((i) => (i as { id?: unknown }).id).filter((id): id is string =>
+      typeof id === "string"
+    ),
+  );
+}
+
+/** Every `email` field emptied: the exchange holds no email addresses. */
+function withoutEmails(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutEmails);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value).map((
+      [k, v],
+    ) => [k, k === "email" && typeof v === "string" ? "" : withoutEmails(v)]),
+  );
+}
+
+/** Export the agreed outcome spec with Capture's export_outcome_spec. */
+async function exportSpec(
+  settings: GlobalArgs,
+  deps: Deps,
+  request: StoredRequest,
+  version: number,
+): Promise<Record<string, unknown>> {
+  const out = await deps.swamp([
+    "behavior",
+    "run",
+    "capture",
+    "export_outcome_spec",
+    "--repo-dir",
+    settings.captureRepoDir,
+    "--input",
+    `id=${request.id}`,
+    "--input",
+    `as=${settings.captureAs}`,
+    "--json",
+  ]);
+  if (out.code !== 0) throw failed("Capture's export_outcome_spec", out);
+  const spec = artifact(out, `outcome-spec-${request.id}`);
+  const doc = spec as {
+    request?: { id?: unknown };
+    specification?: { version?: unknown };
+  };
+  if (
+    doc.request?.id !== request.id || doc.specification?.version !== version
+  ) {
+    throw new Error(
+      `Capture exported a spec for another request or version than #${request.number} v${version}`,
+    );
+  }
+  return withoutEmails(spec) as Record<string, unknown>;
+}
+
+// ------------------------------------------------------------------ run
+
+const requestHandoff = (r: StoredRequest, version: number) =>
+  `request-${r.number}-v${version}`;
+
+function closeLine(name: string): string {
+  return `When the build result is recorded, close it: swamp behavior run agent-exchange-model close --input to=${RECIPIENT} --input handoff=${name} --input buildResult=<the build result's absolute path>`;
+}
+
+/** Hand an agreed request to factory: export its spec and open a handoff in one commit. */
+async function hand(
+  settings: GlobalArgs,
+  deps: Deps,
+  request: StoredRequest,
+  version: number,
+): Promise<Item> {
+  const sender = checkName("sender", settings.sender);
+  const name = requestHandoff(request, version);
+  const path = handoffDir(RECIPIENT, sender, name);
+  const specPath = `${
+    outbox(sender)
+  }/outcome-spec-${request.id}.v${version}.json`;
+  const spec = await exportSpec(settings, deps, request, version);
+  const agreement = (spec.agreement ?? {}) as { specHash?: unknown };
+  const facts: Facts = {
+    request: request.id,
+    number: request.number,
+    title: request.title,
+    version,
+    specHash: typeof agreement.specHash === "string" ? agreement.specHash : "",
+    spec: specPath,
+    page: String((spec.request as { url?: unknown })?.url ?? ""),
+  };
+  const body = `${frontMatter(facts)}
+Capture request #${request.number}, agreed at version ${version}, is handed to ${RECIPIENT}.
+
+The agreed outcome spec is in this exchange at
+${specPath}
+
+Starting the build (start_building) is a separate step that the owner chooses.
+`;
+  const commit = await commitRecords(
+    settings.exchangeDir,
+    deps,
+    [
+      { path: specPath, text: `${JSON.stringify(spec, null, 2)}\n` },
+      { path: `${path}/syn.md`, text: body },
+    ],
+    `${sender}: hand #${request.number} v${version} to ${RECIPIENT} (${name})`,
+  );
+  return {
+    to: RECIPIENT,
+    from: sender,
+    name,
+    path,
+    state: "open",
+    number: request.number,
+    title: request.title,
+    spec: `${settings.exchangeDir}/${specPath}`,
+    commit,
+  };
+}
+
+async function handNumber(
+  settings: GlobalArgs,
+  deps: Deps,
+  number: number,
+): Promise<Answer> {
+  const request = (await storedRequests(settings, deps)).find((r) =>
+    r.number === number
+  );
+  if (!request) {
+    return { items: [], text: `There is no request #${number} in Capture.` };
+  }
+  const title = oneLine(request.title);
+  const version = agreedVersion(request);
+  if (version === null) {
+    return {
+      items: [],
+      text:
+        `Request #${number} (${title}) is ${request.status}, not agreed, so nothing was handed to ${RECIPIENT}.`,
+    };
+  }
+  const name = requestHandoff(request, version);
+  const path = handoffDir(
+    RECIPIENT,
+    checkName("sender", settings.sender),
+    name,
+  );
+  const state = await stateOf(`${settings.exchangeDir}/${path}`);
+  if (state) {
+    return {
+      items: [],
+      text:
+        `Request #${number} v${version} was already handed to ${RECIPIENT}: ${path} is ${state}. Nothing new was opened.`,
+    };
+  }
+  const item = await hand(settings, deps, request, version);
+  return {
+    items: [item],
+    text: [
+      `Handed #${number} ${title} to ${RECIPIENT}: ${item.path}/syn.md (exchange commit ${
+        item.commit!.slice(0, 7)
+      }).`,
+      `Spec: ${item.spec}`,
+      `Next step: start_building, when you choose to start the build.`,
+    ].join("\n"),
+  };
+}
+
+function pickedUp(item: Item, how: string): Answer {
+  return {
+    items: [item],
+    text: [
+      `Picked up #${item.number} ${oneLine(item.title ?? "")} (${how}).`,
+      `Handoff: ${item.name}, claimed at ${item.path} (exchange commit ${
+        item.commit!.slice(0, 7)
+      }).`,
+      `Spec: ${item.spec}`,
+      closeLine(item.name),
+    ].join("\n"),
+  };
+}
+
+async function pickUp(settings: GlobalArgs, deps: Deps): Promise<Answer> {
+  const sender = checkName("sender", settings.sender);
+  const dir = settings.exchangeDir;
+  // All reads first: the open handoffs, their facts and Capture's requests.
+  const candidates: Array<{ item: Item; facts: Facts }> = [];
+  for (const item of await openHandoffs(deps, RECIPIENT)) {
+    const m = REQUEST_HANDOFF.exec(item.name);
+    if (item.from !== sender || !m) continue;
+    const facts = readFacts(
+      await Deno.readTextFile(`${dir}/${item.path}/syn.md`),
+    );
+    if (
+      !facts || facts.number !== Number(m[1]) || facts.version !== Number(m[2])
+    ) continue;
+    candidates.push({ item, facts });
+  }
+  const requests = await storedRequests(settings, deps);
+  const byId = new Map(requests.map((r) => [r.id, r]));
+  for (const { item, facts } of candidates) {
+    const request = byId.get(facts.request);
+    if (!request || agreedVersion(request) !== facts.version) continue;
+    const commit = await claimAt(settings, deps, RECIPIENT, sender, item.name);
+    return pickedUp({
+      ...item,
+      state: "claimed",
+      number: facts.number,
+      title: facts.title,
+      spec: `${dir}/${facts.spec}`,
+      commit,
+    }, "the newest open handoff");
+  }
+  // None: the most recently agreed request the owner is on, handed then claimed.
+  const mine = await mineAgreed(settings, deps);
+  const agreedAt = (r: StoredRequest, v: number) =>
+    r.agreements.filter((a) => a.specVersion === v).map((a) => a.agreedAt)
+      .sort().at(-1) ?? "";
+  const ranked = requests
+    .filter((r) => mine.has(r.id) && agreedVersion(r) !== null)
+    .map((r) => ({
+      r,
+      v: agreedVersion(r)!,
+      at: agreedAt(r, agreedVersion(r)!),
+    }))
+    .sort((a, b) => b.at.localeCompare(a.at) || b.r.number - a.r.number);
+  for (const { r, v } of ranked) {
+    const path = handoffDir(RECIPIENT, sender, requestHandoff(r, v));
+    if (await stateOf(`${dir}/${path}`)) continue;
+    const item = await hand(settings, deps, r, v);
+    const commit = await claimAt(settings, deps, RECIPIENT, sender, item.name);
+    return pickedUp(
+      { ...item, state: "claimed", commit },
+      "no handoff was open, so the most recently agreed request you're on was handed and claimed",
+    );
+  }
+  return { items: [], text: WHEN_EMPTY };
+}
+
+/**
+ * The recipes' method. A number above 0 hands that Capture request to
+ * factory; 0 picks up the last thing: the newest open Capture handoff to
+ * factory, or else the most recently agreed request the owner is on.
+ */
+export function run(
+  args: RunArgs,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  if (args.number < 0) {
+    return Promise.reject(
+      new Error(
+        "number must be a request number, or 0 to pick up the last thing",
+      ),
+    );
+  }
+  return args.number > 0
+    ? handNumber(settings, deps, args.number)
+    : pickUp(settings, deps);
+}
+
+// ----------------------------------------------------------- invokeAndParse
+
+/** The last top-level JSON object in a screen's history, or null. */
+function lastJsonObject(text: string): Record<string, unknown> | null {
+  let last: Record<string, unknown> | null = null;
+  for (let i = text.indexOf("{"); i >= 0; i = text.indexOf("{", i + 1)) {
+    const end = matchingBrace(text, i);
+    if (end < 0) continue;
+    try {
+      const v = JSON.parse(text.slice(i, end + 1));
+      if (typeof v === "object" && v !== null && !Array.isArray(v)) {
+        last = v as Record<string, unknown>;
+        i = end;
+      }
+    } catch {
+      // prose with braces: try the next one
+    }
+  }
+  return last;
+}
+
+/** Where the object starting at `start` ends, minding strings; -1 if it doesn't. */
+function matchingBrace(text: string, start: number): number {
+  let depth = 0;
+  let inString = false;
+  for (let i = start; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === "\\") i++;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** A reply as an object: code fences stripped. */
+function parseReply(text: string): Record<string, unknown> {
+  const bare = text.trim().replace(/^```[a-z]*\n?/i, "").replace(/\n?```$/, "")
+    .trim();
+  let v: unknown;
+  try {
+    v = JSON.parse(bare);
+  } catch {
+    throw new Error(`The agent's reply is not JSON: ${bare.slice(0, 200)}`);
+  }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) {
+    throw new Error("The agent's reply is JSON but not an object");
+  }
+  return v as Record<string, unknown>;
+}
+
+const PASSING = new Set(["ready", "minor_revision", "pass"]);
+
+function replyInstructions(file: string): string {
+  return `
+
+---
+When you have your answer, write your JSON reply, and nothing else, to ${file} with this one shell command (it is outside every repo):
+
+cat > ${file} <<'REPLY'
+{ your JSON reply }
+REPLY
+
+Then end your turn. Do not write any other file.`;
+}
+
+async function hcJson(
+  deps: Deps,
+  args: string[],
+): Promise<Record<string, unknown>> {
+  const out = await deps.hc(args);
+  if (out.code !== 0) throw failed(`hc ${args[0]}`, out);
+  try {
+    return JSON.parse(out.stdout);
+  } catch {
+    throw new Error(`hc ${args[0]} did not answer in JSON`);
+  }
+}
+
+async function screen(
+  deps: Deps,
+  terminal: string,
+  lines = 0,
+): Promise<string> {
+  const out = await deps.hc([
+    "read",
+    terminal,
+    "--json",
+    ...(lines ? ["--lines", String(lines)] : []),
+  ]);
+  try {
+    const text = JSON.parse(out.stdout).text;
+    return typeof text === "string" ? text : "";
+  } catch {
+    return "";
+  }
+}
+
+const lastLines = (text: string, n = 12) =>
+  text.trimEnd().split("\n").slice(-n).join("\n");
+
+async function readReply(file: string): Promise<string | null> {
+  try {
+    const text = await Deno.readTextFile(file);
+    return text.trim() ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Start a fresh herdr agent from `agentTemplate`, wait for its JSON reply,
+ * parse it and end the agent. With a reviewer template, its verdict is
+ * committed to the exchange; a failed commit is reported, not thrown.
+ */
+export async function invokeAndParse(
+  args: z.infer<typeof InvokeArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Omit<Response, "ranAt">> {
+  const reviewer = settings.agentTemplate.includes("reviewer");
+  const name = `ax-${deps.suffix()}`;
+  const tmp = await Deno.makeTempDir({ prefix: "agent-exchange-" });
+  const file = `${tmp}/reply.json`;
+  // Known before it starts, so a start that half-fails is still ended.
+  let terminal = name;
+  try {
+    const started = await hcJson(deps, [
+      "run",
+      "--bg",
+      "--json",
+      "--no-parent",
+      "--no-notify",
+      "--name",
+      name,
+      "--cwd",
+      settings.agentCwd,
+      "--label",
+      `role=${reviewer ? "reviewer" : "worker"}`,
+      settings.agentTemplate,
+      `${args.prompt}${replyInstructions(file)}`,
+    ]);
+    terminal = typeof started.address === "string" ? started.address : name;
+    const first = started.first_message as
+      | { sent?: boolean; reason?: string | null }
+      | null
+      | undefined;
+    if (first && first.sent === false) {
+      throw new Error(
+        `The agent ${terminal} is waiting at a dialog before its first message (${
+          first.reason ?? "no reason given"
+        }):\n${lastLines(await screen(deps, terminal))}`,
+      );
+    }
+    let raw = await readReply(file);
+    const deadline = Date.now() + deps.limits.totalMs;
+    while (raw === null && Date.now() < deadline) {
+      const waited = await hcJson(deps, [
+        "wait",
+        terminal,
+        "--json",
+        "--timeout",
+        String(deps.limits.waitSeconds),
+      ]);
+      raw = await readReply(file);
+      if (raw !== null) break;
+      const status = waited.status;
+      if (status === "blocked") {
+        throw new Error(
+          `The agent ${terminal} is waiting at a prompt:\n${
+            lastLines(await screen(deps, terminal))
+          }`,
+        );
+      }
+      const stopped = waited.ended === true &&
+        (waited.reason === "exit" ||
+          (waited.reason === "status" &&
+            ["done", "idle", "error"].includes(String(status))));
+      if (stopped) break;
+    }
+    let parsed: Record<string, unknown>;
+    if (raw !== null) {
+      parsed = parseReply(raw);
+    } else {
+      const history = await screen(deps, terminal, 2000);
+      const found = lastJsonObject(history);
+      if (!found) {
+        throw new Error(
+          `The agent ${terminal} gave no reply${
+            Date.now() >= deadline ? " in time" : ""
+          } and its screen holds no JSON (no reply file, and nothing parsed as JSON):\n${
+            lastLines(history)
+          }`,
+        );
+      }
+      parsed = found;
+      raw = JSON.stringify(found);
+    }
+    const response: Omit<Response, "ranAt"> = {
+      parsedResponse: parsed,
+      rawResponse: raw,
+      terminal,
+      tags: args.tags,
+    };
+    if (reviewer) {
+      Object.assign(
+        response,
+        await recordVerdict(settings, deps, args.tags, parsed, terminal),
+      );
+    }
+    return response;
+  } finally {
+    await deps.hc(["kill", terminal, "--json"]);
+    await deps.hc(["rm", terminal, "--json"]);
+    await Deno.remove(tmp, { recursive: true }).catch(() => {});
+  }
+}
+
+/** A name for the verdict file from the tags: lowercase words joined by '-'. */
+function tagSlug(tags: Record<string, string>): string {
+  const slug = Object.entries(tags).map(([k, v]) => `${k}-${v}`).join("-")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "")
+    .slice(0, 80).replace(/-+$/, "");
+  return slug || "agent";
+}
+
+async function recordVerdict(
+  settings: GlobalArgs,
+  deps: Deps,
+  tags: Record<string, string>,
+  reply: Record<string, unknown>,
+  terminal: string,
+): Promise<Pick<Response, "verdictFile" | "commit" | "commitError">> {
+  const word = typeof reply.verdict === "string" ? reply.verdict : "";
+  const verdict = PASSING.has(word.toLowerCase()) ? "PASS" : "FAIL";
+  const time = deps.now().toISOString().replace(/[:.]/g, "-").toLowerCase();
+  try {
+    const sender = checkName("sender", settings.sender);
+    const verdictFile = `${outbox(sender)}/${tagSlug(tags)}-${time}-verdict.md`;
+    const text = [
+      `verdict: ${verdict}`,
+      "",
+      `The ${settings.agentTemplate} agent ${terminal} answered ${
+        JSON.stringify(word || "(no verdict)")
+      }. ready, minor_revision and pass are PASS; anything else is FAIL.`,
+      "",
+      "Tags:",
+      ...Object.entries(tags).map(([k, v]) => `- ${k}: ${v}`),
+      "",
+      "Reply:",
+      "",
+      "```json",
+      JSON.stringify(reply, null, 2),
+      "```",
+      "",
+    ].join("\n");
+    const commit = await commitRecords(
+      settings.exchangeDir,
+      deps,
+      [{ path: verdictFile, text }],
+      `${sender}: ${settings.agentTemplate} verdict ${verdict} (${
+        tagSlug(tags)
+      })`,
+    );
+    return { verdictFile, commit };
+  } catch (e) {
+    return { commitError: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+// ------------------------------------------------------------------ model
+
+/** What the methods call. Tests swap these to check the wiring. */
+export const behaviour = {
+  run,
+  open,
+  claim,
+  close,
+  list,
+  invokeAndParse,
+  deps: realDeps,
+  suffix,
+};
+
+interface MethodContext {
+  globalArgs: GlobalArgs;
+  writeResource: (
+    specName: string,
+    name: string,
+    data: Record<string, unknown>,
+  ) => Promise<{ name: string }>;
+}
+
+/** Write one `result` resource with the method's own arguments. */
+async function writeResult(
+  context: MethodContext,
+  args: Record<string, unknown>,
+  answer: Promise<Answer>,
+) {
+  const { items, text } = await answer;
+  const result: Result = { args, items, text, ranAt: new Date().toISOString() };
+  const handle = await context.writeResource("result", "result", result);
+  return { dataHandles: [handle] };
+}
+
+/** The `@puddleworks/agent-exchange` model. */
+export const model = {
+  type: "@puddleworks/agent-exchange",
+  version: "2026.12.03.1",
+  globalArguments: GlobalArgsSchema,
+  resources: {
+    result: {
+      description:
+        "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.",
+      schema: ResultSchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 20,
+    },
+    response: {
+      description:
+        "An agent's reply from invokeAndParse: parsedResponse (what Capture's review and stand-in workflows read), the raw reply, the hc terminal, the tags and, for a reviewer, the verdict file committed to the exchange.",
+      schema: ResponseSchema,
+      lifetime: "infinite" as const,
+      garbageCollection: 20,
+    },
+  },
+  methods: {
+    run: {
+      description:
+        "Hand Capture request #number to factory (export its agreed outcome spec and open a handoff with its path), or with 0 pick up the last thing: claim the newest open Capture handoff to factory, or else hand and claim the most recently agreed request you are on.",
+      arguments: RunArgsSchema,
+      execute: (args: RunArgs, context: MethodContext) =>
+        writeResult(context, args, behaviour.run(args, context.globalArgs)),
+    },
+    open: {
+      description:
+        "Open a handoff: write workspaces/<to>/in/from-<sender>/<handoff>/syn.md with the body and commit it.",
+      arguments: OpenArgsSchema,
+      execute: (args: z.infer<typeof OpenArgsSchema>, context: MethodContext) =>
+        writeResult(context, args, behaviour.open(args, context.globalArgs)),
+    },
+    claim: {
+      description:
+        "Claim an open handoff addressed to <to>: write its syn-ack.md and commit it.",
+      arguments: ClaimArgsSchema,
+      execute: (
+        args: z.infer<typeof ClaimArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(context, args, behaviour.claim(args, context.globalArgs)),
+    },
+    close: {
+      description:
+        "Close a claimed handoff addressed to <to>: write its ack.md holding the build result's path and commit it. The builder runs it once record_build_result is accepted.",
+      arguments: CloseArgsSchema,
+      execute: (
+        args: z.infer<typeof CloseArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(context, args, behaviour.close(args, context.globalArgs)),
+    },
+    list: {
+      description:
+        "List the open handoffs addressed to <to> (a syn.md and no syn-ack.md), newest first.",
+      arguments: ListArgsSchema,
+      execute: (args: z.infer<typeof ListArgsSchema>, context: MethodContext) =>
+        writeResult(context, args, behaviour.list(args, context.globalArgs)),
+    },
+    invokeAndParse: {
+      description:
+        "Start a fresh herdr agent from agentTemplate with the prompt, wait for its JSON reply, parse it and end the agent. A reviewer's verdict is committed to the exchange. Capture's review and stand-in workflows call it.",
+      arguments: InvokeArgsSchema,
+      execute: async (
+        args: z.infer<typeof InvokeArgsSchema>,
+        context: MethodContext,
+      ) => {
+        const response: Response = {
+          ...(await behaviour.invokeAndParse(args, context.globalArgs)),
+          ranAt: new Date().toISOString(),
+        };
+        const handle = await context.writeResource(
+          "response",
+          "response",
+          response,
+        );
+        return { dataHandles: [handle] };
+      },
+    },
+  },
+};

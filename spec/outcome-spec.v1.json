@@ -1,0 +1,125 @@
+{
+  "format": "puddleworks.dev/outcome-spec/v1",
+  "request": {
+    "id": "44e19b0f-c032-454e-818b-b9902c14860e",
+    "title": "Hand work between Capture, Factory and herdr agents through the agent exchange",
+    "initialDescription": "I want to use the herdr agent exchange (the Git repo at ~/git/agent-exchange that the Nightwire Exchange panel shows) together with the Capture and Factory workflows, so that adversarial reviewers and workers can be spun up where needed, and so that work can be handed from Capture to Factory and Factory can pick up the last thing from Capture.\n\nWhat is wanted:\n1. A swamp behavior over the exchange and hc (herdr-core): open a handoff (syn.md), claim it (syn-ack.md), close it (ack.md), and list open handoffs for a recipient, newest first. Every record is committed to the exchange as it is written.\n2. The same behavior can start a fresh herdr reviewer or worker (the hc reviewer/worker templates), wait for it, parse its JSON reply and commit the verdict file to the exchange, through an invokeAndParse(prompt, tags) method. Capture's @puddleworks/capture-review-spec (reviewer input) and @puddleworks/capture-stand-in (agent input) can then use herdr agents with no change to Capture.\n3. Hand a request from Capture to Factory: export the agreed outcome spec and open a handoff addressed to factory with its path. Starting the build (start_building) stays a separate, chosen step.\n4. Pick up the last thing from Capture: Factory takes the newest open handoff addressed to factory, or, when there is none, the most recently agreed request I am on. It claims the handoff, and closes it with an ack.md holding the build result's path.\n5. factory-build gets a setting reviewers: subagent | herdr. With herdr, the plan review (step 6) and the independent review (step 10) each start a fresh read-only herdr reviewer per round, and the verdict is recorded in the exchange. Run as an hc lead, it can also hand build work to herdr workers.\n\nDecided: reviewers stay read-only (the hc reviewer template blocks Edit and Write). The lead writes the review files Factory needs (the review report, spec/acceptance.json and the findings file) from the reviewer's report.\n\nNot decided yet: which repo the new behavior lives in (proposed: its own extension, @puddleworks/agent-exchange); the factory-build change goes into puddleworks-factory.",
+    "currentProcess": "Today it is all by hand. Reviews in Capture run through a cli-agent style behavior, and Factory's reviews run as a Claude Code subagent, so nothing is recorded in the exchange. To move work from Capture to Factory I follow builder-workbench's QUICKSTART Capture steps: list my agreed requests, copy outcome-spec-<id> into ~/.factory-build/<id> and run start_building. The hc lead, reviewer and worker templates exist, but nothing in swamp drives them or reads the exchange.",
+    "requestedPhrase": "pick up the last thing from capture",
+    "url": "http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e"
+  },
+  "specification": {
+    "version": 1,
+    "problemStatement": "Capture, Factory and herdr agents can't hand work to one another, so it's all done by hand. Capture's reviews run through a cli-agent-style behavior, and Factory's reviews run as a Claude Code subagent, so neither is recorded in the agent exchange. To move an agreed request from Capture to Factory, the owner lists their agreed requests, copies outcome-spec-<id> into ~/.factory-build/<id> and runs start_building. The hc lead, reviewer and worker templates exist, but nothing in swamp drives them or reads the exchange.",
+    "desiredOutcome": "Work passes between Capture, Factory and herdr agents as handoffs in the exchange (~/git/agent-exchange). A single phrase makes Factory pick up the next piece of work. Herdr reviewers and workers can be started wherever a review or a separate piece of work is needed. Every handoff, claim, close and verdict is a Git commit, so the Nightwire Exchange panel shows it.",
+    "scope": {
+      "in": [
+        "A new extension, @puddleworks/agent-exchange, in its own repo. It opens a handoff (syn.md), claims it (syn-ack.md), closes it (ack.md) and lists a recipient's open handoffs, newest first. It commits each record to the exchange as it is written.",
+        "invokeAndParse(prompt, tags) in the same extension: it starts a fresh herdr reviewer or worker from the hc templates, waits for it, parses its JSON reply and commits the verdict file to the exchange.",
+        "Hand a request to Factory: export the agreed outcome spec, then open a handoff addressed to factory with the spec's path.",
+        "Pick up the last thing: Factory takes the newest open handoff addressed to factory. If there is none, it takes the most recently agreed request the owner is on. It claims the handoff, and closes it with an ack.md holding the build result's path.",
+        "factory-build (puddleworks-factory) gets a reviewers: subagent | herdr setting. With herdr, the plan review (step 6) and the independent review (step 10) each start a fresh read-only herdr reviewer every round, and the verdict is recorded in the exchange. When factory-build runs as an hc lead, it can also hand build work to herdr workers.",
+        "The recipe that answers \"pick up the last thing from capture\" and \"hand #N to factory\"."
+      ],
+      "out": [
+        "Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.",
+        "Starting the build automatically. start_building stays a separate step that the owner chooses.",
+        "Changes to the hc role templates or to the Nightwire Exchange panel.",
+        "A remote for the exchange, or pushing it anywhere."
+      ]
+    },
+    "constraints": [
+      "Reviewers stay read-only, because the hc reviewer template blocks Edit and Write. The lead writes the review files Factory needs from the reviewer's report: the review report, spec/acceptance.json and the findings file.",
+      "Records use the exchange layout. Handoffs go in workspaces/<to>/in/from-<from>/<handoff>/syn.md|syn-ack.md|ack.md, and everything else in workspaces/<id>/out/<project>/. Verdict files have verdict in their name and start with \"verdict: PASS\" or \"verdict: FAIL\".",
+      "Records are added as new commits. The exchange's history is never rewritten.",
+      "No credentials go into any record, brief or prompt.",
+      "subagent stays factory-build's default, so current behaviour doesn't change unless herdr is chosen.",
+      "npm and jsr dependencies are pinned."
+    ],
+    "assumptions": [
+      "hc (herdr-core) is installed on the machine that runs the behavior, along with the reviewer and worker templates.",
+      "The exchange is a local Git repo that both the desk and Factory can reach.",
+      "Capture's outcome-spec export writes a file whose path can go into a handoff."
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "R1",
+        "text": "\"pick up the last thing from capture\" is answered by a recipe, with no LLM call, as the recipe's examples describe."
+      },
+      {
+        "id": "R2",
+        "text": "Opening, claiming and closing a handoff each write the right file in the exchange layout and commit it. The exchange is left with nothing uncommitted."
+      },
+      {
+        "id": "R3",
+        "text": "Listing a recipient's open handoffs returns, newest first, the handoffs that have a syn.md but no syn-ack.md."
+      },
+      {
+        "id": "R4",
+        "text": "invokeAndParse(prompt, tags) starts a fresh herdr agent, waits for it and returns its parsed JSON reply. For a reviewer, it also commits a verdict file. The agent is ended afterwards."
+      },
+      {
+        "id": "R5",
+        "text": "@puddleworks/capture-review-spec and @puddleworks/capture-stand-in run with the new behavior as their reviewer / agent input, without any change to Capture."
+      },
+      {
+        "id": "R6",
+        "text": "\"hand #N to factory\" exports request #N's agreed outcome spec and opens a handoff to factory that holds its path. If #N isn't agreed, it says so and opens nothing."
+      },
+      {
+        "id": "R7",
+        "text": "\"pick up the last thing from capture\" claims the newest open handoff to factory. If there is none, it uses the most recently agreed request the owner is on. When the build finishes, the handoff is closed with an ack.md holding the build result's path."
+      },
+      {
+        "id": "R8",
+        "text": "With reviewers: herdr, factory-build's step 6 and step 10 each start a fresh read-only herdr reviewer per round and record its verdict in the exchange. With subagent, nothing changes from today."
+      },
+      {
+        "id": "R9",
+        "text": "The extension is published to the registry, and the desk uses the released version."
+      }
+    ],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "pick up the last thing from capture",
+          "answer": "The newest open handoff addressed to factory, now claimed: its request number, title and the outcome spec's path. If there is no handoff, the most recently agreed request the owner is on, picked up the same way."
+        },
+        {
+          "phrase": "hand #42 to factory",
+          "answer": "Request #42's agreed outcome spec is exported, and a handoff to factory is opened with its path. The answer gives the handoff's path and names start_building as the next step."
+        }
+      ],
+      "pieces": [
+        {
+          "name": "number",
+          "shape": "int"
+        }
+      ],
+      "whenEmpty": "Nothing to pick up: no open handoff for factory and no agreed request you're on.",
+      "candidateExtensions": [
+        "@puddleworks/agent-exchange",
+        "@svendowideit/herdr-core",
+        "@puddleworks/capture",
+        "@puddleworks/puddleworks-factory"
+      ]
+    }
+  },
+  "agreement": {
+    "agreedBy": {
+      "name": "Mark Ellens",
+      "email": ""
+    },
+    "agreedAt": "2026-12-03T14:49:29.511Z",
+    "specHash": "8bcb2d14c64c23c316767614411ec36ac06d301c866b3cb9e9f67a1a718dc71d"
+  },
+  "participants": [
+    {
+      "role": "outcome_owner",
+      "name": "Mark Ellens",
+      "email": ""
+    }
+  ],
+  "openQuestions": [],
+  "exportedAt": "2026-12-03T14:49:29.511Z"
+}

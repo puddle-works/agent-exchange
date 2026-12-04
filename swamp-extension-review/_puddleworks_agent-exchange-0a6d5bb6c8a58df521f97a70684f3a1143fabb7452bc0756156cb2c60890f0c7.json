@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.03.1",
+  "reviewedAt": "2026-12-03T19:55:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. Round 1, 2026.12.03.1, reviewed at 07a90c21841fce5fa6defe8b9abc0de7ff82a7a7. No secret is read, stored or logged. captureAs (an email) goes only into swamp argv (--input as=...), never into a record: withoutEmails() blanks every 'email' key of the exported spec before it is written to out/ (agent_exchange.ts:738-746, 781), and syn.md front matter holds request/number/title/version/specHash/spec/page only (808-816). The test 'R6: hand #42 ...' asserts no '@' in the written spec. CI secrets SWAMP_API_KEY/SWAMP_SIGNIN_TOKEN come from the template for the publish dry run. vaults/local_encryption/*.yaml is config only (auto_generate), no key."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. The model logs nothing itself; every failure is an Error naming the step and the tool's stderr cut to 400 chars (git(), failed(), 300-310, 653-659), and the answer text names paths and short commit ids. No email or prompt text in error messages except the agent's screen tail (lastLines) for dialog/blocked failures, which is what the operator needs. Low: a reviewer's verdict-commit failure is only returned as commitError and is never logged (finding AX-1)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. Refusals happen before writes (checkName, exists, stateOf, buildResult realPath). commitRecords unstages and removes only files it wrote and that are not in HEAD, and removes dirs it made (320-367); tests cover a failing pre-commit hook with other staged and untracked files (porcelain and HEAD unchanged) and that a committed syn.md is never deleted. invokeAndParse always kills and removes the agent in finally, also when hc run fails (tests). Low: recordVerdict swallows a commit failure into commitError, which Capture's workflows never read (AX-1); hc kill/rm exit codes are ignored (AX-3)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Round 2, reviewed at 9c50e013709a8151d336058ddc449c79ff85f73b against 07a90c2. The R1 test 'the recipes run the agreed definition, show the text and the whenEmpty line' now asserts that both recipe tags' empty equals WHEN_EMPTY, the spec's whenEmpty exactly. I put 07a90c2's workflow-agent-exchange-recipe.yaml under the new test and it fails (undefined vs the line), so the test was red first as the change summary says. All 45 tests pass at 9c50e01 (git archive of the commit, deno test --allow-read --allow-write --allow-run --allow-env extensions/models/, swamp's deno); evidence-checks records fmt, lint, test, contracts-check, guardrails-check and workflow-validate passed at this commit, and I did not re-run those five. Round 1's gaps (AX-2, AX-4) are unchanged."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. Every record is a new file written with createNew and refused if it exists; hand refuses an existing handoff before exporting (test checks one swamp call); pick-up skips requests whose handoff for that version exists; claim refuses a non-open handoff; history is only appended (no amend/reset/rebase anywhere; tests check ancestry). A pick-up fallback whose claim fails after the hand commit leaves an open, committed handoff that the next pick-up claims. Low: rev-parse HEAD after commit can name another agent's commit in a busy shared exchange (AX-2); the hc wait loop has no floor between calls (AX-4)."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Round 2, reviewed at 9c50e013709a8151d336058ddc449c79ff85f73b. The hand recipe's puddlerouterRecipe tag gains empty, the spec's recipe-level whenEmpty byte for byte (the YAML '' gives you're; the test asserts equality). In @puddleworks/recipes (puddlerecipes b1b452f, extensions/models/_lib/config.ts:122 and 205-216) empty is optional and used only when each is set and its list is empty. The hand recipe has no each, so it still always answers {text}, including 'There is no request #N in Capture.' with items []. Readiness at 0a6d5bb6c8a5 routed both agreed phrases to this app's recipes (2 of 2). Low: the field is inert on the hand recipe, and if a consumer ever applied empty without each, a refused hand would read as 'Nothing to pick up' (AX-8). Everything else carried from round 1: the Capture seam, the verdict words, the settings and the input are unchanged; AX-6 stays."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. Every subprocess has a timeout via AbortSignal (git 10 s, swamp 8 s, hc 30 s, hc wait waitSeconds+30 s); argv arrays only, stdin null. invokeAndParse's temp dir (reply file) is removed in finally; the agent is killed and removed in finally, by its name when hc run failed. The overall wait is bounded at 25 min. Low: a failed hc kill/rm is not reported, so a stuck agent could be left running silently (AX-3)."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Round 2, reviewed at 9c50e013709a8151d336058ddc449c79ff85f73b. The published workflow-agent-exchange-recipe.yaml gains one string, the agreed whenEmpty line: no names, paths, hosts or secrets. Everything else carried from round 1 (public visibility, published files, README); AX-5 stays."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. zod 4.6.7 pinned; settings min(1); number int default 0; to/handoff/sender held to ^[a-z0-9][a-z0-9._-]*$ with no '..' (checked in code, tests for '/', '..', 'fac..tory', '../x', sender 'a/b'); ResultSchema and ResponseSchema typed; front matter values JSON-encoded and read back only when request/number/spec/version have the right types. Low: exchangeDir, captureRepoDir and agentCwd are not checked to be absolute, so a '~/...' value fails at the first git/swamp call with the tool's message instead of up front (AX-7)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. Two resources, result and response, lifetime infinite with garbageCollection 20 versions each. The exchange records themselves are Git history by design and never collected."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. open, claim, close and list cover the handoff lifecycle the spec names; there is deliberately no delete or edit, because the exchange's history is only added to (spec constraint)."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. Names validated before any write; open refuses an existing handoff or empty body; claim requires state open; close requires state claimed and an existing absolute build result (realPath); hand reads Capture and refuses a request that is not agreed or already handed before exporting; all reads happen before the first write in pick-up. The exported spec is checked to be for the same request id and version (774-780)."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. Recipes and the generated workflow run the definition agent-exchange-model; README tells the builder to create agent-exchange-reviewer and agent-exchange-agent separately for Capture so a long invokeAndParse never holds the recipe's lock. Resource instance names are fixed ('result', 'response') and versioned. Agent terminals are named ax-<8 random [a-z0-9]>, tested against hc's name rule."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. No workflow reads another model's data with data.latest, so contracts.ts stays empty and contracts-check passed. Capture's data is in another repo (captureRepoDir) and is read with swamp data query --repo-dir and Capture's own methods (list_requests, export_outcome_spec), which is the only route across repos; one data query plus at most two nested runs per phrase."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Carried from round 1: the change (one recipe tag field and one test assertion) does not touch this dimension. First publish at the generated 2026.12.03.1; manifest.yaml and model.version agree. No earlier schema to migrate."
+    }
+  ]
+}

@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.03.1",
+  "reviewedAt": "2026-12-04T08:09:50Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change (README opening and two capitalisations, the manifest description, the model's doc header and the presentation test) does not touch this dimension. Round 1's note stands: no secret is read, stored or logged; captureAs goes only into swamp argv and withoutEmails() blanks every email key before the exported spec is written. The new README text adds a public GitHub URL (github.com/jpisgeek/nightwire, private: false per the GitHub API) and a script name, no credential."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. The model logs nothing itself; errors name the step and the tool's stderr cut to 400 chars. AX-1 stays."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. Refusals before writes, commitRecords cleanup on a failed commit, and invokeAndParse's finally all unchanged. AX-1 and AX-3 stay."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Round 4, reviewed at 2284f79883c83e8b74d61b8e923aaee708437678 against 0502c00. The presentation test is renamed 'the package is presented as a Herdr agent exchange that needs hc and Nightwire's templates' and now checks that the manifest description ends 'needs Herdr (`hc`) and Nightwire's role templates.', that the README starts '# Herdr agent exchange', that the text before the first '## ' names `hcBin`, `hc`, `claude-reviewer`, `claude-worker`, https://github.com/jpisgeek/nightwire, sh extras/deploy-templates.sh and Exchange panel, and that the README has no lower-case 'herdr agent'. I put 0502c00's README.md and manifest.yaml under the new test (git archive of 2284f79 with those two files swapped): it fails with AssertionError, so it was red first as the change summary says. At 2284f79 (git archive, swamp's deno at ~/.swamp/deno/deno): deno check passes on the 4 model/test files, deno fmt --check passes on the 4 changed files, deno lint passes on extensions/models/, and deno test --allow-read --allow-write --allow-run --allow-env extensions/models/ gives 46 passed, 0 failed. The test needs only --allow-read, already in the Makefile and ci.yml. evidence-checks at this commit records fmt, lint, test (46/0), contracts-check, guardrails-check and workflow-validate passed; I did not re-run contracts-check, guardrails-check or workflow-validate. Every test name in spec/acceptance.json still exists in the test files. No criterion changes, so spec/acceptance.json stays as it is. Limit: the capitalisation check covers the README only, not the model's describe() strings (AX-11). AX-2 and AX-4 unchanged."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. Records are created new and refused if they exist; history is only appended. AX-2 and AX-4 stay."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. Settings, the number input, the Capture seam, the verdict words and both recipe workflows are unchanged (no diff under workflows/ or in the schemas). AX-6 and AX-8 stay."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. Every subprocess has a timeout; the agent and temp dir are cleaned up in finally. AX-3 stays."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Round 4, reviewed at 2284f79883c83e8b74d61b8e923aaee708437678. AX-10 is fixed: the README opening now scopes Herdr to starting agents (`invokeAndParse`), which matches the code (only invokeAndParse runs settings.hcBin), and says to set `hcBin` (required, no default, agent_exchange.ts:44) to its `hc` CLI instead of 'on the PATH, or'. Checked against Nightwire origin/main 31693f7 in ~/nightwire/nightwire: extras/templates/claude-reviewer.md and claude-worker.md exist; extras/deploy-templates.sh installs every template in extras/templates, claude-* 'either way' whatever --agent is, so the plain 'sh extras/deploy-templates.sh' the README gives does install both; INSTALL.md's 'Role templates (optional)' section gives that command, and its 'Exchange panel (optional)' section describes the panel. The repo is public (GitHub API private: false). The manifest description ends 'needs Herdr (`hc`) and Nightwire's role templates.' and the doc header matches; this whole-package wording agrees with the spec's assumption that hc is installed 'along with the reviewer and worker templates'. The README settings table and the invokeAndParse entry now write Herdr. Naming the role templates and the Exchange panel references them and changes neither, so it is within the spec's out-of-scope list. No people, paths, hosts, emails or secrets are added; name, visibility public and version are unchanged. Low: the model's own describe() strings, which swamp shows for the type, still say 'herdr agent' (agentCwd at agent_exchange.ts:49, invokeAndParse at 1359; the JSDoc at 1100 too) (AX-11). Low: 'Nightwire's Exchange panel shows the exchange' reads as automatic, but the panel is optional and stays hidden until ~/.config/herdr-app/nightwire-exchange.json points it at the repo (AX-12). AX-5 stays."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. zod pinned, settings min(1), names held to the safe pattern. AX-7 stays."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. Two resources, infinite lifetime, 20 versions each; exchange records are Git history by design."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. open, claim, close and list cover the handoff lifecycle; no delete or edit by design."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. Names, states and the build result are checked before any write."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. Definition and instance names, fixed resource names and ax-<8 random> agent names unchanged."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. No data.latest across models; Capture is read with swamp --repo-dir and its own methods."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Carried from round 3: the change does not touch this dimension. Still the first publish at 2026.12.03.1 (manifest.yaml and model.version agree; swamp extension search agent-exchange lists no @puddleworks/agent-exchange, so the version is not yet taken)."
+    }
+  ]
+}

@@ -1,12 +1,18 @@
 manifestVersion: 1
-name: "@puddleworks/puddle-template"
-version: "2026.10.26.1"
-description: "Placeholder extension from the puddle template. Replaced by the puddle's own."
-visibility: private
+name: "@puddleworks/agent-exchange"
+version: "2026.12.03.1"
+description: "Herdr agent exchange: hand work between Capture, Factory and Herdr agents as handoffs committed to a Git exchange, and run fresh Herdr reviewers or workers whose replies are recorded there; needs Herdr (`hc`) and Nightwire's role templates."
+repository: "https://github.com/puddle-works/agent-exchange"
+license: MIT
+visibility: public
 additionalFiles:
   - README.md
   - LICENSE
 models:
-  - example.ts
+  - agent_exchange.ts
 workflows:
-  - workflow-example.yaml
+  - workflow-agent-exchange.yaml
+  - workflow-agent-exchange-recipe.yaml
+  - workflow-agent-exchange-recipe-pick-up.yaml
+labels:
+  - puddlerouter-recipe
