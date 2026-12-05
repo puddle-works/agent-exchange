@@ -22,6 +22,7 @@ import {
   type Deps,
   type Exec,
   type GlobalArgs,
+  GlobalArgsSchema,
   hcTimeoutMs,
   invokeAndParse,
   list,
@@ -2206,4 +2207,35 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
     assertEquals(s.sensitive, false, s.name);
     assert(s.description.length > 10, s.name);
   }
+});
+
+Deno.test("a desk on the published version upgrades to 2026.12.05.1 with its settings unchanged", () => {
+  const upgrades = (model as {
+    upgrades?: {
+      toVersion: string;
+      description: string;
+      upgradeAttributes: (
+        old: Record<string, unknown>,
+      ) => Record<string, unknown>;
+    }[];
+  }).upgrades ?? [];
+  assertEquals(upgrades.map((u) => u.toVersion), [model.version]);
+  const old = {
+    exchangeDir: "/srv/exchange",
+    captureRepoDir: "/srv/desk",
+    captureAs: "owner@example.com",
+    sender: "capture",
+    hcBin: "hc",
+    agentTemplate: "claude-reviewer",
+    agentCwd: "/srv/desk",
+  };
+  const upgraded = upgrades[0].upgradeAttributes({ ...old });
+  assertEquals(
+    upgraded,
+    old,
+    "the lead settings stay unset until the builder sets them",
+  );
+  assertEquals(GlobalArgsSchema.safeParse(upgraded).success, true);
+  assertStringIncludes(upgrades[0].description, "leadTemplate");
+  assertStringIncludes(upgrades[0].description, "leadCwd");
 });

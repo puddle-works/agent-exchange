@@ -1730,6 +1730,14 @@ export const model = {
   type: "@puddleworks/agent-exchange",
   version: "2026.12.05.1",
   globalArguments: GlobalArgsSchema,
+  upgrades: [
+    {
+      toVersion: "2026.12.05.1",
+      description:
+        "Add the optional settings leadTemplate and leadCwd for startLead. Existing settings are unchanged, and the two stay unset until the builder sets them.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+  ],
   resources: {
     result: {
       description:
