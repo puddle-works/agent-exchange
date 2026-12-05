@@ -119,9 +119,11 @@
         "a desk on the published version upgrades to 2026.12.05.1 with its settings unchanged"
       ],
       "manual": {
-        "check": "Not yet run: it follows publish. After release, in ~/dev/puddleworks-desk: swamp extension update; set leadTemplate=claude-lead and leadCwd=~/dev/builder-workbench on agent-exchange-model; swamp behavior type describe @puddleworks/agent-exchange shows startLead at 2026.12.05.1, and swamp behavior get agent-exchange-model --json shows both settings. The registry's latest is 2026.12.03.1 today, so 2026.12.05.1 is free.",
-        "by": "lead, after publish; to be confirmed by a reviewer",
-        "after": "publish"
+        "check": "After make publish printed published @puddleworks/agent-exchange@2026.12.05.1, in ~/dev/puddleworks-desk: swamp extension update @puddleworks/agent-exchange took it from 2026.12.03.1 to 2026.12.05.1; leadTemplate=claude-lead and leadCwd=~/dev/builder-workbench (stored expanded) were added to agent-exchange-model through swamp behavior edit, the other 7 settings unchanged; startLead refused number=999999 (no claimed handoff) and number=93 (closed) and started nothing. Reviewer re-checked read-only: swamp extension list --json shows @puddleworks/agent-exchange 2026.12.05.1 pulled from the stable channel; swamp behavior type describe @puddleworks/agent-exchange --json shows version 2026.12.05.1 with methods run, open, claim, close, list, startLead, invokeAndParse; swamp behavior get agent-exchange-model --json shows typeVersion and currentTypeVersion 2026.12.05.1, staleness current, leadTemplate claude-lead, leadCwd ~/dev/builder-workbench and the 7 earlier settings; ~/dev/puddleworks-desk/models/@puddleworks/agent-exchange/agent-exchange-model.yaml matches (typeVersion 2026.12.05.1, all 9 globalArguments). ~/dev/builder-workbench and the claude-lead template exist.",
+        "by": "lead ran it (~/.factory-build/e2d6574b-9005-4253-874e-33c44647f0e5/l10-check.txt); a fresh reviewer confirmed it read-only",
+        "passed": true,
+        "after": "publish",
+        "version": "2026.12.05.1"
       }
     }
   ]
