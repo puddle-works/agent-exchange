@@ -4,7 +4,7 @@
   "name": "agent-exchange",
   "title": "Hand work between Capture, Factory and herdr agents through the agent exchange",
   "specification": {
-    "purpose": "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, and run fresh herdr reviewers or workers whose replies are recorded there.",
+    "purpose": "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, start a factory lead on a claimed handoff, and run fresh herdr reviewers or workers whose replies are recorded there.",
     "inputs": [
       {
         "name": "number",
@@ -14,10 +14,13 @@
         "default": 0
       }
     ],
-    "output": "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.",
+    "output": "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.",
     "outOfScope": [
       "Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.",
-      "Starting the build automatically. start_building stays a separate step that the owner chooses.",
+      "Starting the build automatically. start_building stays a separate step that the owner chooses; a factory lead started with startLead still asks the owner before each Capture step.",
+      "Starting a lead as part of handing or picking up: startLead is its own step that the owner chooses.",
+      "Answering a dialog a new agent waits at, such as Claude Code's folder-trust prompt, or attaching to its terminal for the owner.",
+      "Leads for any recipient other than factory.",
       "Changes to the hc role templates or to the Nightwire Exchange panel.",
       "A remote for the exchange, or pushing it anywhere."
     ],
@@ -56,6 +59,16 @@
         "name": "agentCwd",
         "description": "Working directory the herdr agent starts in.",
         "sensitive": false
+      },
+      {
+        "name": "leadTemplate",
+        "description": "The hc lead template startLead starts, such as claude-lead. Leave it unset if you don't start leads; startLead then refuses and names it.",
+        "sensitive": false
+      },
+      {
+        "name": "leadCwd",
+        "description": "The builder's folder the factory lead starts in, such as ~/dev/builder-workbench expanded. Leave it unset if you don't start leads; startLead then refuses and names it.",
+        "sensitive": false
       }
     ],
     "recipe": {
@@ -87,5 +100,13 @@
     "url": "http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e",
     "version": 1,
     "specHash": "8bcb2d14c64c23c316767614411ec36ac06d301c866b3cb9e9f67a1a718dc71d"
-  }
+  },
+  "requests": [
+    {
+      "id": "e2d6574b-9005-4253-874e-33c44647f0e5",
+      "url": "http://127.0.0.1:3002/requests/e2d6574b-9005-4253-874e-33c44647f0e5",
+      "version": 1,
+      "specHash": "30e13a3f5c800cd3a0fe34f276e15fae32ff69c3b99e4bc3dab599ab14de22e1"
+    }
+  ]
 }

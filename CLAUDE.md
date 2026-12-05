@@ -88,7 +88,7 @@ Spec: [where it was agreed](http://127.0.0.1:3002/requests/44e19b0f-c032-454e-81
 
 ## Bounded purpose
 
-Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, and run fresh herdr reviewers or workers whose replies are recorded there.
+Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, start a factory lead on a claimed handoff, and run fresh herdr reviewers or workers whose replies are recorded there.
 
 ## Inputs (the run form)
 
@@ -103,15 +103,20 @@ Hand work between Capture, Factory and herdr agents as handoffs committed to the
 - `hcBin` — The herdr-core binary or its hc alias.
 - `agentTemplate` — The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker.
 - `agentCwd` — Working directory the herdr agent starts in.
+- `leadTemplate` — The hc lead template startLead starts, such as claude-lead. Leave it unset if you don't start leads; startLead then refuses and names it.
+- `leadCwd` — The builder's folder the factory lead starts in, such as ~/dev/builder-workbench expanded. Leave it unset if you don't start leads; startLead then refuses and names it.
 
 ## Output
 
-The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.
+The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.
 
 ## Out of scope
 
 - Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.
-- Starting the build automatically. start_building stays a separate step that the owner chooses.
+- Starting the build automatically. start_building stays a separate step that the owner chooses; a factory lead started with startLead still asks the owner before each Capture step.
+- Starting a lead as part of handing or picking up: startLead is its own step that the owner chooses.
+- Answering a dialog a new agent waits at, such as Claude Code's folder-trust prompt, or attaching to its terminal for the owner.
+- Leads for any recipient other than factory.
 - Changes to the hc role templates or to the Nightwire Exchange panel.
 - A remote for the exchange, or pushing it anywhere.
 
@@ -144,11 +149,15 @@ These phrases were agreed for this app:
 
 - "pick up the last thing from capture": The newest open handoff addressed to factory, now claimed: its request number, title and the outcome spec's path. If there is no handoff, the most recently agreed request the owner is on, picked up the same way.
 - "hand #42 to factory": Request #42's agreed outcome spec is exported, and a handoff to factory is opened with its path. The answer gives the handoff's path and names start_building as the next step.
+- "start a factory lead for #42" (request [e2d6574b](http://127.0.0.1:3002/requests/e2d6574b-9005-4253-874e-33c44647f0e5), version 1): A factory lead is started on request #42's claimed handoff: the answer names the lead's Herdr terminal and how to attach to it, the handoff's path and the lead record's exchange commit. If a lead is already live on it, the answer names that terminal and starts nothing.
 
-No recipe was drafted, so they don't reach it yet. The phrase "pick up the last thing from capture" doesn't show where the piece "number" goes.
-
-If the app can answer them with one method after all, write
-`workflows/workflow-agent-exchange-recipe.yaml` by hand, list it in `manifest.yaml` and
-label the manifest `puddlerouter-recipe`. Readiness then checks it.
+Each phrase has its own recipe workflow, listed in `manifest.yaml` (labelled
+`puddlerouter-recipe`): `workflow-agent-exchange-recipe.yaml` ("hand #N to
+factory", `run` with the number), `workflow-agent-exchange-recipe-pick-up.yaml`
+("pick up the last thing from capture", `run` with 0) and
+`workflow-agent-exchange-recipe-start-lead.yaml` ("start a factory lead for
+#N", `startLead`; when there is no claimed handoff it answers "No claimed
+handoff to factory for that request. Hand it to factory and pick it up
+first.").
 
 <!-- END puddleworks-factory app section -->
