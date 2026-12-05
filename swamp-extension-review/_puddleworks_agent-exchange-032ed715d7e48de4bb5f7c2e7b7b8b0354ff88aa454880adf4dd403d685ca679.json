@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.05.1",
+  "reviewedAt": "2026-12-05T16:36:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Round 1, commit 8bf77b54dec215e2788872bbecbbea55f984c029 against 02785bc. No secret is read, stored or logged by startLead. The two new settings (leadTemplate, leadCwd) are plain, optional strings; the app definition lists all 9 settings with sensitive false, matching spec/app-spec.json. The lead's task holds only the exchange path and the syn.md path; the lead record holds the address, template, time and brief path; the commit message holds the handoff name and address. No email or credential goes to hc."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Unchanged convention: the model logs nothing itself (AX-1 stays). Every startLead refusal is the answer's text and names its cause (handoff, state, Capture status or version, record path, live terminal); hc and git failures carry their stderr cut to 300/400 chars."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Every refusal throws Refused before any write or hc run. After hc run, nothing throws: a failed or timed-out run (exec returns -1) kills and removes by name and sweeps the handoff label; a failed record commit ends and removes the lead; commitRecords and commitReplacing restore the tree; hc read errors are swallowed. Tested with a failing pre-commit hook (new and replaced record). Low follow-ups: CR1 (replaced record not restored if index.lock persists past the retries) and CR2."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "25 new tests in agent_exchange_behaviour_test.ts cover L1-L8, F3, G1, G5, the settings refusal, the result schema, the app definition and the upgrade, with a temp git exchange and fake swamp and hc (the hc fake answers in hc's own JSON shapes, including exit 3 not_found). Existing tests untouched: 0 removed lines in that file, agent_exchange_test.ts and workflows_test.ts unchanged. make test: 71 passed, 0 failed. L6's real-hc check is the builder's, recorded only in the change summary (CR4)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "A second start is refused when the record's terminal or any terminal labelled handoff=request-N-vV is live as /lead tests it (live, foreground set, argv[0] basename without leading - not zsh/bash/sh/fish); a finished, missing or bare-shell record is replaced in a new commit. index.lock and a record the lead wrote are retried 3 times 1 s apart, and a record the lead already committed naming this address counts as recorded. CR2 (lead killed if it leaves its record uncommitted past the retries) is low."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "No HTTP. hc answers are checked before use: run's address against the address pattern (else the name), first_message.sent, ls's terminals array, get's state and foreground.argv; non-JSON answers refuse or clean up. Capture is read through the existing storedRequests (zod-parsed); the agreed version is the last agreed specification with status agreed, building or released, as the plan says. Existing methods' contracts unchanged (Exec gained an optional timeout; invokeAndParse keeps 30 s, tested)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Every subprocess is bounded (hc run 10 s, other hc 30 s, git 10 s, swamp 8 s). The started terminal is left running by design (spec constraint) and is tracked by its address in the committed record and by the role=lead and handoff labels; on any failure it is killed and removed. CR3 (only hc run is bounded inside the router's 15 s) is low."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "README examples use $HOME and placeholders (<leadCwd>, <terminal>); test fixtures use /srv, /builder, owner@example.com and t9. The only address literal is the loopback Capture link http://127.0.0.1:3002/requests/... in the new recipe tag and the agreed-phrase list, the same convention the two existing recipes use; it names no infrastructure. CLAUDE.md is not in additionalFiles."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "StartLeadArgsSchema is z.object({number: int, min 1}); leadTemplate and leadCwd are z.string().min(1).optional(); ItemSchema gains optional terminal and record strings. No .passthrough() added; the existing .loose() on Capture's stored request is read-only input, unchanged."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "startLead writes the existing result resource (infinite lifetime, 20 versions) through writeResult like the other methods; no new resource. Exchange records are Git history by design."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "startLead is an action on a handoff, not a resource lifecycle. Ending or answering the lead is out of scope by the spec; replacing a dead lead's record is covered. No method missing for the agreed scope."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Before hc run: both lead settings present, number >= 1, sender name safe, highest handoff version and its state, syn.md facts match the folder, Capture status and agreed version, record path clean in git and readable, recorded terminal not live, no live labelled terminal. Each refusal is tested to start nothing and leave HEAD and the tree unchanged."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "startLead writes the single 'result' instance with ResultSchema, as every other method does (one spec, one shape). Lead terminal names are factory-lead-<N>-<8 random lowercase letters and digits>, within hc's 32 characters."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "No data.latest across models. Capture is read with swamp data query --repo-dir captureRepoDir through the existing storedRequests; make contracts-check: 4 workflows OK, make guardrails-check: ok. The new recipe calls agent-exchange-model startLead with ${{ inputs.number }}."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "model.version and manifest.yaml are 2026.12.05.1; upgrades has one entry to 2026.12.05.1 that keeps the old attributes (the two settings are optional), tested with the 7 published settings. swamp extension search shows the registry's latest as 2026.12.03.1, so 2026.12.05.1 is free."
+    }
+  ]
+}

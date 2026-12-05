@@ -1,0 +1,128 @@
+{
+  "criteria": [
+    {
+      "id": "L1",
+      "tests": [
+        "L1: 'start a factory lead for #42' reaches only the start-lead recipe, with its number",
+        "L1: the start-lead recipe shows the text, says the agreed whenEmpty and names this request"
+      ]
+    },
+    {
+      "id": "L2",
+      "tests": [
+        "L2: a claimed handoff at Capture's agreed version starts one lead with the agreed arguments",
+        "L4: versions compare as numbers: v10 is taken over v9",
+        "startLead without leadTemplate or leadCwd names each one and reads nothing"
+      ]
+    },
+    {
+      "id": "L3",
+      "tests": [
+        "L3: the lead record is committed by itself and the answer names the terminal, attach, the handoff and the commit",
+        "F3: a busy index.lock is retried and the lead is kept",
+        "F3: a record the new lead already committed counts as recorded",
+        "G5: a record the new lead has written but not yet committed is waited for",
+        "startLead writes a result its schema accepts"
+      ]
+    },
+    {
+      "id": "L4",
+      "tests": [
+        "L4: no handoff answers the whenEmpty line exactly and starts nothing",
+        "L4: open, closed, an old version, a revision, a withdrawal and a missing request start nothing and say why"
+      ]
+    },
+    {
+      "id": "L5",
+      "tests": [
+        "L5: a record naming a live lead starts nothing and names it",
+        "L5: a record naming a finished, missing or bare-shell terminal is replaced by a new lead",
+        "L5: a record that can't be read, a record with changes, and an hc get that fails start nothing",
+        "L5: a live lead labelled for the handoff but with no record starts nothing and names it",
+        "L5: a labelled terminal back at its shell doesn't stop a new lead"
+      ]
+    },
+    {
+      "id": "L6",
+      "tests": [
+        "L6: on success startLead neither waits for, ends nor removes the lead",
+        "G1: only startLead's hc run is bounded at 10 s; invokeAndParse's keeps 30 s"
+      ],
+      "manual": {
+        "check": "Real hc on a throwaway exchange with a claimed request-1-v1 handoff and a fake Capture read: a Deno script called startLead, which started t55 in 2.07 s; after the script's process exited, hc get t55 showed it live with claude in the foreground; a second startLead was refused in 14 ms; t55 was then killed and removed. Recorded in the change summary for commit 8bf77b54dec215e2788872bbecbbea55f984c029; no script output is kept (CR4).",
+        "by": "builder (ran it); round 1 Herdr reviewer read the change summary and did not re-run it",
+        "passed": true
+      }
+    },
+    {
+      "id": "L7",
+      "tests": [
+        "L7: a first message not sent keeps the lead, records it and shows its screen"
+      ]
+    },
+    {
+      "id": "L8",
+      "tests": [
+        "L8: hc run failing or timing out ends any terminal by its name and records nothing",
+        "L8: a terminal hc made after its run failed is found by its label and ended",
+        "L8: a record that can't be committed ends the lead and leaves the exchange as it was"
+      ]
+    },
+    {
+      "id": "L9",
+      "tests": [
+        "R2: open, claim and close each commit one record and leave the exchange clean",
+        "R2: something else already staged stays staged and uncommitted",
+        "R2: a failed commit leaves the tree, the index and HEAD exactly as before",
+        "R2: a failed commit never deletes a record that is already committed",
+        "R2: refusals write nothing",
+        "R2: a sender setting with a slash is refused",
+        "R3: list gives the open handoffs only, newest first, from any sender",
+        "R3: an exchange with nothing for that name lists nothing",
+        "R6: hand #42 to factory writes the spec and an open handoff in one commit",
+        "R6: a title with ': ' and a newline reads back unchanged",
+        "R6: a request that is not agreed is refused and nothing is written",
+        "R6: an unknown request number says so",
+        "R6: a handoff that exists already is not opened again",
+        "R6: an exported spec file already in out/ is refused, not overwritten",
+        "R6: a negative number is refused",
+        "R7: pick-up claims the newest open Capture handoff and names it",
+        "R7: pick-up skips a handoff whose request is no longer agreed at that version",
+        "R7: with no handoff, pick-up hands and claims the most recently agreed request the owner is on",
+        "R7: the fallback skips a request whose handoff for that version exists",
+        "R7: with nothing to pick up, the answer is the whenEmpty line exactly",
+        "R7: close writes ack.md with the build result's path",
+        "R4: invokeAndParse starts a fresh agent, returns its JSON reply and ends it",
+        "R4: the agent's name fits hc's rule",
+        "R4: a reviewer's verdict is committed: ready and minor_revision pass, the rest fail",
+        "R4: a worker's reply commits no verdict file",
+        "R4: a failed verdict commit still returns the parsed reply and says so",
+        "R4: a check-in or a message wake-up loops until the reply",
+        "R4: no reply file but JSON in the history is parsed from there",
+        "R4: bad JSON fails and the agent is still ended",
+        "R4: a timeout fails and the agent is still ended",
+        "R4: a first message that was not sent fails, naming the dialog",
+        "R4: an agent blocked at a prompt fails as waiting at a prompt",
+        "R4: if hc run fails, the agent is still ended by its name",
+        "R5: invokeAndParse takes what the Capture workflows pass and writes parsedResponse",
+        "every method writes a result its schema accepts",
+        "R1: each agreed phrase reaches exactly one recipe, with its inputs",
+        "R1: the recipes run the agreed definition, show the text and the whenEmpty line",
+        "R1: both recipe workflows are listed in the manifest with the recipe label",
+        "run writes one result resource with the arguments it ran with",
+        "G1: only startLead's hc run is bounded at 10 s; invokeAndParse's keeps 30 s"
+      ]
+    },
+    {
+      "id": "L10",
+      "tests": [
+        "a desk on the published version upgrades to 2026.12.05.1 with its settings unchanged"
+      ],
+      "manual": {
+        "check": "Not yet run: it follows publish. After release, in ~/dev/puddleworks-desk: swamp extension update; set leadTemplate=claude-lead and leadCwd=~/dev/builder-workbench on agent-exchange-model; swamp behavior type describe @puddleworks/agent-exchange shows startLead at 2026.12.05.1, and swamp behavior get agent-exchange-model --json shows both settings. The registry's latest is 2026.12.03.1 today, so 2026.12.05.1 is free.",
+        "by": "lead, after publish; to be confirmed by a reviewer",
+        "after": "publish"
+      }
+    }
+  ]
+}
