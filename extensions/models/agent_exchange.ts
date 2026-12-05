@@ -1,9 +1,9 @@
 /**
  * @puddleworks/agent-exchange — Herdr agent exchange: hand work between Capture, Factory and Herdr agents
  *
- * Hand work between Capture, Factory and Herdr agents as handoffs committed to a Git exchange, and run fresh Herdr reviewers or workers whose replies are recorded there. Needs Herdr (`hc`) and Nightwire's role templates.
+ * Hand work between Capture, Factory and Herdr agents as handoffs committed to a Git exchange, start a factory lead on a claimed handoff, and run fresh Herdr reviewers or workers whose replies are recorded there. Needs Herdr (`hc`) and Nightwire's role templates.
  *
- * Output: The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.
+ * Output: The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.
  *
  * The exchange layout it reads and writes:
  *
@@ -12,14 +12,21 @@
  * - Every other record in `workspaces/<sender>/out/<sender>/`: the exported
  *   spec `outcome-spec-<id>.v<version>.json`, and a reviewer's
  *   `<tags>-<time>-verdict.md`.
+ * - A factory lead's record, `workspaces/factory/out/factory/<handoff>-lead.md`,
+ *   whose first line is `terminal: <address>`: startLead writes it (a new
+ *   commit each time a lead is started), as `/lead` does.
  *
  * Each record is written as a new file (never over one that exists) and
- * committed by itself straight away, with the exchange's own git identity.
- * History is only added to.
+ * committed by itself straight away, with the exchange's own git identity;
+ * the one exception is a lead record whose lead is no longer live, which
+ * startLead writes over in a new commit. History is only added to.
  *
  * Out of scope:
  * - Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.
- * - Starting the build automatically. start_building stays a separate step that the owner chooses.
+ * - Starting the build automatically. start_building stays a separate step that the owner chooses; a factory lead started with startLead still asks the owner before each Capture step.
+ * - Starting a lead as part of handing or picking up: startLead is its own step that the owner chooses.
+ * - Answering a dialog a new agent waits at, such as Claude Code's folder-trust prompt, or attaching to its terminal for the owner.
+ * - Leads for any recipient other than factory.
  * - Changes to the hc role templates or to the Nightwire Exchange panel.
  * - A remote for the exchange, or pushing it anywhere.
  *
@@ -47,6 +54,12 @@ export const GlobalArgsSchema = z.object({
   ),
   agentCwd: z.string().min(1).describe(
     "Working directory the herdr agent starts in.",
+  ),
+  leadTemplate: z.string().min(1).optional().describe(
+    "The hc lead template startLead starts, such as claude-lead. Leave it unset if you don't start leads; startLead then refuses and names it.",
+  ),
+  leadCwd: z.string().min(1).optional().describe(
+    "The builder's folder the factory lead starts in, such as ~/dev/builder-workbench expanded. Leave it unset if you don't start leads; startLead then refuses and names it.",
   ),
 });
 /** The settings, as the run method receives them. */
@@ -86,6 +99,12 @@ export const CloseArgsSchema = z.object({
 });
 /** Arguments for `list`. */
 export const ListArgsSchema = z.object({ to });
+/** Arguments for `startLead`. */
+export const StartLeadArgsSchema = z.object({
+  number: z.number().int().min(1).describe(
+    "The Capture request whose claimed handoff to factory gets a lead, such as 42.",
+  ),
+});
 /** Arguments for `invokeAndParse`, as Capture's review and stand-in workflows pass them. */
 export const InvokeArgsSchema = z.object({
   prompt: z.string().min(1).describe("What the agent is asked."),
@@ -108,12 +127,16 @@ export const ItemSchema = z.object({
   spec: z.string().optional(),
   /** The exchange commit that wrote this record, when this run wrote one. */
   commit: z.string().optional(),
+  /** startLead: the lead's Herdr terminal address. */
+  terminal: z.string().optional(),
+  /** startLead: the lead record's path, relative to the exchange. */
+  record: z.string().optional(),
 });
 /** One handoff in an answer. */
 export type Item = z.infer<typeof ItemSchema>;
 
 /**
- * One run's result. The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.
+ * One run's result. The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.
  */
 export const ResultSchema = z.object({
   /** The method's own arguments: each method writes its own. */
@@ -153,8 +176,11 @@ export interface Ran {
   stdout: string;
   stderr: string;
 }
-/** Runs one program with these arguments (never through a shell). */
-export type Exec = (args: string[]) => Promise<Ran>;
+/**
+ * Runs one program with these arguments (never through a shell), within
+ * `timeoutMs` when it is given, else the program's own bound.
+ */
+export type Exec = (args: string[], timeoutMs?: number) => Promise<Ran>;
 
 /** Everything outside the model: injected so tests can fake swamp and hc. */
 export interface Deps {
@@ -172,7 +198,11 @@ export interface Deps {
     waitSeconds: number;
     /** How long invokeAndParse waits for a reply in all. */
     totalMs: number;
+    /** How long startLead's `hc run` may take (default 10 s). */
+    startMs?: number;
   };
+  /** Waits between retries (default: a real timer). */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 async function exec(
@@ -205,6 +235,18 @@ async function exec(
 const SWAMP_TIMEOUT_MS = 8000;
 const GIT_TIMEOUT_MS = 10_000;
 const HC_TIMEOUT_MS = 30_000;
+/** startLead's `hc run` bound: inside the router's 15 s with Capture's read. */
+const START_TIMEOUT_MS = 10_000;
+
+/** The bound for one hc call: the caller's, else 30 s, or longer for wait. */
+export function hcTimeoutMs(
+  args: string[],
+  timeoutMs: number | undefined,
+  waitSeconds: number,
+): number {
+  if (timeoutMs !== undefined) return timeoutMs;
+  return args[0] === "wait" ? (waitSeconds + 30) * 1000 : HC_TIMEOUT_MS;
+}
 
 function realDeps(settings: GlobalArgs): Deps {
   const waitSeconds = 60;
@@ -212,15 +254,11 @@ function realDeps(settings: GlobalArgs): Deps {
     git: (args) =>
       exec("git", ["-C", settings.exchangeDir, ...args], GIT_TIMEOUT_MS),
     swamp: (args) => exec("swamp", args, SWAMP_TIMEOUT_MS),
-    hc: (args) =>
-      exec(
-        settings.hcBin,
-        args,
-        args[0] === "wait" ? (waitSeconds + 30) * 1000 : HC_TIMEOUT_MS,
-      ),
+    hc: (args, timeoutMs) =>
+      exec(settings.hcBin, args, hcTimeoutMs(args, timeoutMs, waitSeconds)),
     now: () => new Date(),
     suffix,
-    limits: { waitSeconds, totalMs: 25 * 60_000 },
+    limits: { waitSeconds, totalMs: 25 * 60_000, startMs: START_TIMEOUT_MS },
   };
 }
 
@@ -1256,6 +1294,401 @@ async function recordVerdict(
   }
 }
 
+// ---------------------------------------------------------------- startLead
+
+const LEAD_EMPTY =
+  "No claimed handoff to factory for that request. Hand it to factory and pick it up first.";
+const NOTHING_STARTED = "Nothing was started.";
+/** Capture's BUILT_FROM_AGREED: statuses whose latest agreed spec is built. */
+const BUILT_FROM_AGREED = new Set(["agreed", "building", "released"]);
+const SHELLS = new Set(["zsh", "bash", "sh", "fish"]);
+const ADDRESS = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const RECORD_LINE = /^terminal: (\S+)\s*$/;
+const RETRIES = 3;
+
+/** A reason startLead starts nothing: its text is the answer. */
+class Refused extends Error {}
+const refuse = (why: string): never => {
+  throw new Refused(`${why} ${NOTHING_STARTED}`);
+};
+
+/** The version Capture builds from now (its `latestAgreed`), or null. */
+function latestAgreed(r: StoredRequest): number | null {
+  return r.specifications.findLast((s) => s.status === "agreed")?.version ??
+    null;
+}
+
+/** The highest version of request #number's handoffs from `sender`. */
+async function newestRequestHandoff(
+  dir: string,
+  sender: string,
+  number: number,
+): Promise<{ name: string; version: number; path: string } | null> {
+  const from = `${inbox(RECIPIENT)}/from-${sender}`;
+  let best: { name: string; version: number; path: string } | null = null;
+  try {
+    for await (const entry of Deno.readDir(`${dir}/${from}`)) {
+      const m = REQUEST_HANDOFF.exec(entry.name);
+      if (!entry.isDirectory || !m || Number(m[1]) !== number) continue;
+      const path = `${from}/${entry.name}`;
+      if (!(await exists(`${dir}/${path}/syn.md`))) continue;
+      const version = Number(m[2]);
+      if (!best || version > best.version) {
+        best = { name: entry.name, version, path };
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof Deno.errors.NotFound)) throw e;
+  }
+  return best;
+}
+
+/** Whether a Herdr terminal holds a live agent, as `/lead` tests it. */
+async function isLive(deps: Deps, address: string): Promise<boolean> {
+  const out = await deps.hc(["get", address, "--json"]);
+  if (out.code === 3 || out.stderr.includes('"not_found"')) return false;
+  const why = (out.stderr || out.stdout).trim().slice(0, 300);
+  if (out.code !== 0) {
+    refuse(`Can't tell whether ${address} is live: hc get failed (${why}).`);
+  }
+  let t: { state?: unknown; foreground?: { argv?: unknown } | null };
+  try {
+    t = JSON.parse(out.stdout);
+  } catch {
+    return refuse(
+      `Can't tell whether ${address} is live: hc get did not answer in JSON.`,
+    );
+  }
+  if (t.state !== "live" || t.foreground == null) return false;
+  const argv = t.foreground.argv;
+  const first = Array.isArray(argv) && typeof argv[0] === "string"
+    ? argv[0]
+    : "";
+  const program = (first.split("/").at(-1) ?? "").replace(/^-+/, "");
+  return !SHELLS.has(program);
+}
+
+/** Terminals hc lists with this handoff's label. */
+async function labelled(
+  deps: Deps,
+  label: string,
+): Promise<Array<{ address: string; name?: string }>> {
+  const out = await deps.hc(["ls", "--json", "--label", label]);
+  if (out.code !== 0) throw failed("hc ls", out);
+  try {
+    const terminals = JSON.parse(out.stdout).terminals;
+    if (!Array.isArray(terminals)) throw new Error("no terminals");
+    return terminals.filter((t) =>
+      typeof t?.address === "string" && ADDRESS.test(t.address)
+    );
+  } catch {
+    throw new Error("hc ls did not answer in JSON");
+  }
+}
+
+/** End and remove a terminal, by address or name; failures are ignored. */
+async function endTerminal(deps: Deps, terminal: string): Promise<void> {
+  await deps.hc(["kill", terminal, "--json"]);
+  await deps.hc(["rm", terminal, "--json"]);
+}
+
+/**
+ * Write over a committed file and commit exactly it; returns the commit. If
+ * the commit fails, the file and the index are restored from HEAD.
+ */
+async function commitReplacing(
+  dir: string,
+  deps: Deps,
+  path: string,
+  text: string,
+  message: string,
+): Promise<string> {
+  try {
+    await Deno.writeTextFile(`${dir}/${path}`, text);
+    await git(deps, ["add", "--", path]);
+    await git(deps, ["commit", "-q", "-m", message, "--", path]);
+    return (await git(deps, ["rev-parse", "HEAD"])).trim();
+  } catch (e) {
+    await deps.git(["reset", "-q", "--", path]);
+    await deps.git(["checkout", "-q", "HEAD", "--", path]);
+    const why = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `The exchange commit failed, so nothing was recorded: ${why}`,
+    );
+  }
+}
+
+/** The commit of a lead record already committed, clean, naming `address`. */
+async function recordedBy(
+  deps: Deps,
+  path: string,
+  address: string,
+): Promise<string | null> {
+  const status = await deps.git(["status", "--porcelain", "--", path]);
+  if (status.code !== 0 || status.stdout.trim() !== "") return null;
+  const shown = await deps.git(["show", `HEAD:${path}`]);
+  if (shown.code !== 0) return null;
+  const m = RECORD_LINE.exec(shown.stdout.split("\n")[0]);
+  if (!m || m[1] !== address) return null;
+  const log = await deps.git(["log", "-1", "--format=%H", "--", path]);
+  return log.code === 0 && log.stdout.trim() ? log.stdout.trim() : null;
+}
+
+/**
+ * Commit the lead record. The new lead may be committing the same record at
+ * the same moment: git's index.lock and a record written but not yet
+ * committed are retried, and a record already committed naming this lead
+ * counts as recorded.
+ */
+async function commitLeadRecord(
+  dir: string,
+  deps: Deps,
+  record: { path: string; text: string; replacing: boolean },
+  address: string,
+  message: string,
+): Promise<string> {
+  const sleep = deps.sleep ??
+    ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let attempt = 0;; attempt++) {
+    try {
+      return record.replacing
+        ? await commitReplacing(dir, deps, record.path, record.text, message)
+        : await commitRecords(dir, deps, [record], message);
+    } catch (e) {
+      const mine = await recordedBy(deps, record.path, address);
+      if (mine) return mine;
+      const why = e instanceof Error ? e.message : String(e);
+      const busy = why.includes("index.lock") ||
+        why.includes("already exists in the exchange");
+      if (!busy || attempt >= RETRIES) throw e;
+      await sleep(1000);
+    }
+  }
+}
+
+/**
+ * Start a factory lead on request #number's claimed handoff, in its own
+ * Herdr terminal with no parent, and commit its lead record. It returns
+ * once hc has started it: it never waits for, ends or answers the lead.
+ */
+export async function startLead(
+  args: z.infer<typeof StartLeadArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  try {
+    return await leadOn(args.number, settings, deps);
+  } catch (e) {
+    if (e instanceof Refused) return { items: [], text: e.message };
+    throw e;
+  }
+}
+
+async function leadOn(
+  number: number,
+  settings: GlobalArgs,
+  deps: Deps,
+): Promise<Answer> {
+  const missing = (["leadTemplate", "leadCwd"] as const).filter((k) =>
+    !settings[k]
+  );
+  if (missing.length) {
+    refuse(
+      `startLead needs the ${missing.join(" and ")} setting${
+        missing.length > 1 ? "s" : ""
+      } on this model: set ${
+        missing.length > 1 ? "them" : "it"
+      } with swamp behavior edit.`,
+    );
+  }
+  const template = settings.leadTemplate!;
+  const cwd = settings.leadCwd!;
+  if (!Number.isInteger(number) || number < 1) {
+    throw new Error("number must be a request number, such as 42");
+  }
+  const sender = checkName("sender", settings.sender);
+  const dir = settings.exchangeDir;
+
+  // The handoff: the highest version, whatever its state.
+  const found = await newestRequestHandoff(dir, sender, number);
+  if (!found) return { items: [], text: LEAD_EMPTY };
+  const { name, version, path } = found;
+  const syn = `${path}/syn.md`;
+  const state = await stateOf(`${dir}/${path}`);
+  if (state === "open") {
+    refuse(`${name} is open, not yet claimed: pick it up first (${path}).`);
+  }
+  if (state === "closed") {
+    refuse(`${name} is closed (ack.md): its build is recorded (${path}).`);
+  }
+  const facts = readFacts(await Deno.readTextFile(`${dir}/${syn}`));
+  if (!facts || facts.number !== number || facts.version !== version) {
+    refuse(
+      `${syn} doesn't name request #${number} at v${version}, as its folder ${name} does.`,
+    );
+  }
+
+  // Capture still builds from this version.
+  const requests = await storedRequests(settings, deps);
+  const request = requests.find((r) => r.id === facts!.request) ??
+    requests.find((r) => r.number === number);
+  if (!request) {
+    refuse(`Capture has no request #${number} (${facts!.request}).`);
+  }
+  const title = oneLine(request!.title);
+  if (!BUILT_FROM_AGREED.has(request!.status)) {
+    refuse(
+      `Capture's request #${number} is ${
+        oneLine(request!.status)
+      }, not agreed, building or released, so ${name} isn't built now.`,
+    );
+  }
+  const agreed = latestAgreed(request!);
+  if (agreed !== version) {
+    refuse(
+      `Capture's agreed version of #${number} is ${
+        agreed === null ? "none" : `v${agreed}`
+      }, but the handoff is ${name}: hand the agreed version to factory and pick it up first.`,
+    );
+  }
+
+  // No lead live on it already: the record's terminal, then any labelled one.
+  const out = outbox(RECIPIENT);
+  const recordPath = `${out}/${name}-lead.md`;
+  const status = await git(deps, ["status", "--porcelain", "--", recordPath]);
+  if (status.trim()) {
+    refuse(
+      `${recordPath} has changes that aren't committed; commit or remove them first.`,
+    );
+  }
+  const replacing = await exists(`${dir}/${recordPath}`);
+  if (replacing) {
+    const first = (await Deno.readTextFile(`${dir}/${recordPath}`))
+      .split("\n")[0];
+    const m = RECORD_LINE.exec(first);
+    if (!m || !ADDRESS.test(m[1])) {
+      refuse(
+        `${recordPath} doesn't start with "terminal: <address>", so it isn't rewritten.`,
+      );
+    }
+    const old = m![1];
+    if (await isLive(deps, old)) {
+      refuse(
+        `A factory lead is already live on ${name}: terminal ${old}. Attach to it: hc attach ${old}.`,
+      );
+    }
+  }
+  const label = `handoff=${name}`;
+  for (const t of await labelled(deps, label)) {
+    if (await isLive(deps, t.address)) {
+      refuse(
+        `A factory lead is already live on ${name}: terminal ${t.address}${
+          t.name ? ` (${oneLine(t.name)})` : ""
+        }, labelled ${label}. Attach to it: hc attach ${t.address}.`,
+      );
+    }
+  }
+
+  // Start it: one hc run, bounded, never waited for.
+  const leadName = `factory-lead-${number}-${deps.suffix()}`;
+  const task =
+    `You are factory. The exchange is ${dir}. Your brief is ${syn}. Use factory as the project name under out/.`;
+  const ran = await deps.hc([
+    "run",
+    "--bg",
+    "--json",
+    "--no-parent",
+    "--name",
+    leadName,
+    "--cwd",
+    cwd,
+    "--label",
+    "role=lead",
+    "--label",
+    label,
+    template,
+    task,
+  ], deps.limits.startMs ?? START_TIMEOUT_MS);
+  let started: Record<string, unknown> | null = null;
+  if (ran.code === 0) {
+    try {
+      const parsed = JSON.parse(ran.stdout);
+      if (parsed && typeof parsed === "object") started = parsed;
+    } catch { /* handled below */ }
+  }
+  if (!started) {
+    await endTerminal(deps, leadName);
+    try {
+      for (const t of await labelled(deps, label)) {
+        if (t.name === leadName) await endTerminal(deps, t.address);
+      }
+    } catch { /* the kill by name above is the main cleanup */ }
+    const why = ran.code === 0
+      ? "it did not answer in JSON"
+      : (ran.stderr || ran.stdout).trim().slice(0, 300) ||
+        `exit ${ran.code}`;
+    refuse(`hc couldn't start a lead on ${name}: ${why}.`);
+  }
+  const address =
+    typeof started!.address === "string" && ADDRESS.test(started!.address)
+      ? started!.address
+      : leadName;
+
+  // Record it.
+  const text =
+    `terminal: ${address}\n${template} lead started by startLead, ${deps.now().toISOString()}, brief ${syn}\n`;
+  let commit: string;
+  try {
+    commit = await commitLeadRecord(
+      dir,
+      deps,
+      { path: recordPath, text, replacing },
+      address,
+      `${RECIPIENT}: ${name} lead record (terminal ${address})`,
+    );
+  } catch (e) {
+    await endTerminal(deps, address);
+    const why = e instanceof Error ? e.message : String(e);
+    return refuse(
+      `The lead record ${recordPath} couldn't be committed, so terminal ${address} was ended and removed: ${why}.`,
+    );
+  }
+
+  const lines = [
+    `Started a factory lead on #${number} ${title}: terminal ${address} (${leadName}). Attach to it: hc attach ${address}.`,
+    `Brief: ${syn}.`,
+    `Lead record: ${recordPath} (exchange commit ${commit.slice(0, 7)}).`,
+  ];
+  const first = started!.first_message as
+    | { sent?: boolean; reason?: string | null }
+    | null
+    | undefined;
+  if (first && first.sent === false) {
+    lines.push(
+      `Its first message was not sent (${
+        oneLine(first.reason ?? "no reason given")
+      }). The lead is waiting at a dialog: its owner must answer the dialog at ${address} (hc attach ${address}). Its screen ends:`,
+      lastLines(await screen(deps, address, 40)),
+    );
+  }
+  return {
+    items: [{
+      to: RECIPIENT,
+      from: sender,
+      name,
+      path,
+      state: "claimed",
+      number,
+      title,
+      spec: `${dir}/${facts!.spec}`,
+      commit,
+      terminal: address,
+      record: recordPath,
+    }],
+    text: lines.join("\n"),
+  };
+}
+
 // ------------------------------------------------------------------ model
 
 /** What the methods call. Tests swap these to check the wiring. */
@@ -1266,6 +1699,7 @@ export const behaviour = {
   close,
   list,
   invokeAndParse,
+  startLead,
   deps: realDeps,
   suffix,
 };
@@ -1294,12 +1728,12 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.03.1",
+  version: "2026.12.05.1",
   globalArguments: GlobalArgsSchema,
   resources: {
     result: {
       description:
-        "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up.",
+        "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.",
       schema: ResultSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
@@ -1353,6 +1787,20 @@ export const model = {
       arguments: ListArgsSchema,
       execute: (args: z.infer<typeof ListArgsSchema>, context: MethodContext) =>
         writeResult(context, args, behaviour.list(args, context.globalArgs)),
+    },
+    startLead: {
+      description:
+        "Start a factory lead on Capture request #number's claimed handoff: a Herdr terminal from leadTemplate in leadCwd, labelled role=lead, with no parent, whose task names factory, the exchange and the handoff's syn.md; then commit its lead record. Starts nothing, and says why, when the handoff is missing, open or closed, when Capture's agreed version has moved on, or when a lead is already live on it.",
+      arguments: StartLeadArgsSchema,
+      execute: (
+        args: z.infer<typeof StartLeadArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(
+          context,
+          args,
+          behaviour.startLead(args, context.globalArgs),
+        ),
     },
     invokeAndParse: {
       description:

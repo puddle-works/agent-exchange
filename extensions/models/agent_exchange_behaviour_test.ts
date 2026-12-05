@@ -22,6 +22,7 @@ import {
   type Deps,
   type Exec,
   type GlobalArgs,
+  hcTimeoutMs,
   invokeAndParse,
   list,
   model,
@@ -29,6 +30,7 @@ import {
   ResponseSchema,
   ResultSchema,
   run,
+  startLead,
 } from "./agent_exchange.ts";
 
 const WHEN_EMPTY =
@@ -1270,4 +1272,938 @@ Deno.test("R4: if hc run fails, the agent is still ended by its name", async () 
     ["kill", "ax-k3x9q2", "--json"],
     ["rm", "ax-k3x9q2", "--json"],
   ]);
+});
+
+// ------------------------------------------------------------- startLead
+
+const LEAD_EMPTY =
+  "No claimed handoff to factory for that request. Hand it to factory and pick it up first.";
+const LEAD_URL =
+  "http://127.0.0.1:3002/requests/e2d6574b-9005-4253-874e-33c44647f0e5";
+const RID = "bbbbbbbb-0000-4000-8000-000000000042";
+const HANDOFF = (n: number, v: number) =>
+  `workspaces/factory/in/from-capture/request-${n}-v${v}`;
+const RECORD = (n: number, v: number) =>
+  `workspaces/factory/out/factory/request-${n}-v${v}-lead.md`;
+const LEAD_NAME = "factory-lead-42-k3x9q2";
+
+const leadSettings = (dir: string): GlobalArgs => ({
+  ...settings(dir),
+  leadTemplate: "claude-lead",
+  leadCwd: "/builder",
+});
+
+/** A handoff to factory from capture, written and committed by hand. */
+async function leadHandoff(
+  dir: string,
+  n: number,
+  v: number,
+  state: "open" | "claimed" | "closed",
+  facts: { number?: number; version?: number } = {},
+): Promise<void> {
+  const base = HANDOFF(n, v);
+  await handWritten(
+    dir,
+    `${base}/syn.md`,
+    [
+      "---",
+      `request: ${JSON.stringify(RID)}`,
+      `number: ${facts.number ?? n}`,
+      `title: ${JSON.stringify("Lead: me")}`,
+      `version: ${facts.version ?? v}`,
+      `specHash: "h"`,
+      `spec: "workspaces/capture/out/capture/outcome-spec-${RID}.v${v}.json"`,
+      `page: ""`,
+      "---",
+      "",
+      "Handed.",
+      "",
+    ].join("\n"),
+  );
+  if (state !== "open") {
+    await handWritten(dir, `${base}/syn-ack.md`, "claimed by factory\n");
+  }
+  if (state === "closed") {
+    await handWritten(dir, `${base}/ack.md`, "closed by factory\n");
+  }
+}
+
+/** Capture's stored request #42 with these specifications. */
+function request42(
+  status: string,
+  specs: Array<[number, string]>,
+  over: Record<string, unknown> = {},
+) {
+  return {
+    id: RID,
+    number: 42,
+    title: "Lead: me",
+    status,
+    specifications: specs.map(([version, s]) => ({ version, status: s })),
+    agreements: [],
+    ...over,
+  };
+}
+
+/** A swamp that plays Capture's stored requests only. */
+function captureRaw(requests: unknown[]) {
+  const calls: string[][] = [];
+  const swamp: Exec = (args) => {
+    calls.push(args);
+    if (args[0] === "data" && args[1] === "query") {
+      return Promise.resolve({
+        code: 0,
+        stdout: JSON.stringify({ results: requests }),
+        stderr: "",
+      });
+    }
+    return Promise.resolve({ code: 1, stdout: "", stderr: "no fake" });
+  };
+  return { swamp, calls };
+}
+
+const ok = (body: unknown) => ({
+  code: 0,
+  stdout: JSON.stringify(body),
+  stderr: "",
+});
+const NOT_FOUND = {
+  code: 3,
+  stdout: "",
+  stderr: JSON.stringify({
+    error: { kind: "not_found", message: 'no terminal "t?"' },
+  }),
+};
+const terminalAt = (address: string, argv: string[] | null, state = "live") =>
+  ok({
+    address,
+    name: "x",
+    state,
+    foreground: argv ? { argv, cwd: "/builder", name: argv[0], pid: 1 } : null,
+  });
+const lsEntry = (address: string, name: string) => ({
+  address,
+  agent: "claude-code",
+  cwd: "/builder",
+  name,
+  state: "live",
+  status: "working",
+  turn: 1,
+  where: "builder",
+});
+
+interface LeadHcScript {
+  run?: { code: number; stdout: string; stderr: string };
+  get?: (t: string) => { code: number; stdout: string; stderr: string };
+  /** hc ls --label answers in turn; the last repeats. */
+  ls?: unknown[][];
+  kill?: (
+    t: string,
+    n: number,
+  ) => { code: number; stdout: string; stderr: string };
+  screen?: string;
+  onRun?: () => Promise<void>;
+}
+
+function leadHc(script: LeadHcScript = {}) {
+  const calls: string[][] = [];
+  const timeouts: Array<number | undefined> = [];
+  let lsCount = 0;
+  let kills = 0;
+  const hc: Exec = async (args, timeoutMs) => {
+    calls.push(args);
+    timeouts.push(timeoutMs);
+    switch (args[0]) {
+      case "run":
+        await script.onRun?.();
+        return script.run ?? ok({
+          address: "t9",
+          agent: "sh",
+          name: LEAD_NAME,
+          first_message: { sent: true, started: true, turn: 0 },
+          state: "live",
+          template: "claude-lead",
+          turn: 0,
+        });
+      case "get":
+        return script.get ? script.get(args[1]) : NOT_FOUND;
+      case "ls": {
+        const answers = script.ls ?? [[]];
+        const terminals = answers[Math.min(lsCount++, answers.length - 1)];
+        return ok({ hidden_finished: 0, terminals });
+      }
+      case "read":
+        return ok({ text: script.screen ?? "", complete: true });
+      case "kill":
+        return script.kill ? script.kill(args[1], ++kills) : ok({});
+      default:
+        return ok({});
+    }
+  };
+  return { hc, calls, timeouts };
+}
+
+const TASK = (dir: string) =>
+  `You are factory. The exchange is ${dir}. Your brief is ${
+    HANDOFF(42, 1)
+  }/syn.md. Use factory as the project name under out/.`;
+
+const RUN_ARGS = (dir: string) => [
+  "run",
+  "--bg",
+  "--json",
+  "--no-parent",
+  "--name",
+  LEAD_NAME,
+  "--cwd",
+  "/builder",
+  "--label",
+  "role=lead",
+  "--label",
+  "handoff=request-42-v1",
+  "claude-lead",
+  TASK(dir),
+];
+
+const commitsTouching = async (dir: string, path: string) =>
+  (await sh(dir, "log", "--format=%H", "--", path)).trim().split("\n").filter(
+    Boolean,
+  ).length;
+
+const firstLine = async (dir: string, path: string) =>
+  (await Deno.readTextFile(`${dir}/${path}`)).split("\n")[0];
+
+async function oldRecord(dir: string, terminal: string) {
+  await handWritten(
+    dir,
+    RECORD(42, 1),
+    `terminal: ${terminal}\nClaude Code lead, 2026-12-01T00:00:00Z, brief x\n`,
+  );
+}
+
+Deno.test("L2: a claimed handoff at Capture's agreed version starts one lead with the agreed arguments", async () => {
+  for (const status of ["building", "agreed", "released"]) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    const { hc, calls, timeouts } = leadHc();
+    const { swamp } = captureRaw([request42(status, [[1, "agreed"]])]);
+    await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { hc, swamp }),
+    );
+    const runs = calls.filter((c) => c[0] === "run");
+    assertEquals(runs, [RUN_ARGS(dir)], status);
+    assertEquals(timeouts[calls.indexOf(runs[0])], 10_000, status);
+  }
+});
+
+Deno.test("L3: the lead record is committed by itself and the answer names the terminal, attach, the handoff and the commit", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc } = leadHc();
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertEquals(await firstLine(dir, RECORD(42, 1)), "terminal: t9");
+  assertStringIncludes(
+    await Deno.readTextFile(`${dir}/${RECORD(42, 1)}`),
+    `claude-lead lead started by startLead, 2026-12-03T16:00:00.000Z, brief ${
+      HANDOFF(42, 1)
+    }/syn.md`,
+  );
+  const files = await sh(dir, "show", "--name-only", "--format=", "HEAD");
+  assertEquals(files.trim(), RECORD(42, 1));
+  assertEquals(await porcelain(dir), "");
+  const commit = await head(dir);
+  assertEquals(answer.items.length, 1);
+  const item = answer.items[0];
+  assertEquals(item.terminal, "t9");
+  assertEquals(item.record, RECORD(42, 1));
+  assertEquals(item.commit, commit);
+  assertEquals(item.path, HANDOFF(42, 1));
+  assertEquals(item.state, "claimed");
+  assertEquals(item.number, 42);
+  for (
+    const part of [
+      "t9",
+      LEAD_NAME,
+      "hc attach t9",
+      HANDOFF(42, 1),
+      RECORD(42, 1),
+      commit.slice(0, 7),
+    ]
+  ) {
+    assertStringIncludes(answer.text, part);
+  }
+});
+
+Deno.test("L4: no handoff answers the whenEmpty line exactly and starts nothing", async () => {
+  const dir = await exchange();
+  const before = await head(dir);
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { swamp }),
+  );
+  assertEquals(answer, { items: [], text: LEAD_EMPTY });
+  assertEquals(await head(dir), before);
+});
+
+Deno.test("L4: open, closed, an old version, a revision, a withdrawal and a missing request start nothing and say why", async () => {
+  const cases: Array<{
+    name: string;
+    setup: (dir: string) => Promise<void>;
+    requests: unknown[];
+    says: string[];
+  }> = [
+    {
+      name: "open",
+      setup: (d) => leadHandoff(d, 42, 1, "open"),
+      requests: [request42("building", [[1, "agreed"]])],
+      says: ["request-42-v1", "open", "pick it up"],
+    },
+    {
+      name: "closed",
+      setup: (d) => leadHandoff(d, 42, 1, "closed"),
+      requests: [request42("released", [[1, "agreed"]])],
+      says: ["request-42-v1", "closed"],
+    },
+    {
+      name: "Capture at v2",
+      setup: (d) => leadHandoff(d, 42, 1, "claimed"),
+      requests: [request42("agreed", [[1, "superseded"], [2, "agreed"]])],
+      says: ["v2", "request-42-v1"],
+    },
+    {
+      name: "being revised",
+      setup: (d) => leadHandoff(d, 42, 1, "claimed"),
+      requests: [request42("discussing", [[1, "agreed"], [2, "draft"]])],
+      says: ["discussing"],
+    },
+    {
+      name: "withdrawn",
+      setup: (d) => leadHandoff(d, 42, 1, "claimed"),
+      requests: [request42("withdrawn", [[1, "agreed"]])],
+      says: ["withdrawn"],
+    },
+    {
+      name: "missing in Capture",
+      setup: (d) => leadHandoff(d, 42, 1, "claimed"),
+      requests: [],
+      says: ["#42", "Capture"],
+    },
+    {
+      name: "a newer open handoff beside a claimed one",
+      setup: async (d) => {
+        await leadHandoff(d, 42, 1, "claimed");
+        await leadHandoff(d, 42, 2, "open");
+      },
+      requests: [request42("agreed", [[1, "superseded"], [2, "agreed"]])],
+      says: ["request-42-v2", "open"],
+    },
+    {
+      name: "facts that don't match the folder",
+      setup: (d) => leadHandoff(d, 42, 1, "claimed", { version: 3 }),
+      requests: [request42("building", [[1, "agreed"]])],
+      says: ["request-42-v1", "syn.md"],
+    },
+  ];
+  for (const c of cases) {
+    const dir = await exchange();
+    await c.setup(dir);
+    const before = await head(dir);
+    const { swamp } = captureRaw(c.requests);
+    const answer = await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { swamp }),
+    );
+    assertEquals(answer.items, [], c.name);
+    for (const part of c.says) assertStringIncludes(answer.text, part, c.name);
+    assertStringIncludes(answer.text, "Nothing was started", c.name);
+    assertEquals(await head(dir), before, c.name);
+    assertEquals(await porcelain(dir), "", c.name);
+  }
+});
+
+Deno.test("L4: versions compare as numbers: v10 is taken over v9", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 9, "claimed");
+  await leadHandoff(dir, 42, 10, "claimed");
+  const { hc, calls } = leadHc();
+  const specs: Array<[number, string]> = Array.from(
+    { length: 10 },
+    (_, i) => [i + 1, i === 9 ? "agreed" : "superseded"],
+  );
+  const { swamp } = captureRaw([request42("building", specs)]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertEquals(answer.items[0].name, "request-42-v10");
+  assert(
+    calls.some((c) => c[0] === "run" && c.includes("handoff=request-42-v10")),
+  );
+  assert(await exists(`${dir}/${RECORD(42, 10)}`));
+});
+
+Deno.test("L5: a record naming a live lead starts nothing and names it", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const before = await head(dir);
+  const { hc, calls } = leadHc({
+    get: (t) => terminalAt(t, ["claude"]),
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertEquals(answer.items, []);
+  assertStringIncludes(answer.text, "t7");
+  assertStringIncludes(answer.text, "hc attach t7");
+  assertEquals(verbs(calls), ["get"]);
+  assertEquals(calls[0], ["get", "t7", "--json"]);
+  assertEquals(await head(dir), before);
+});
+
+Deno.test("L5: a record naming a finished, missing or bare-shell terminal is replaced by a new lead", async () => {
+  const gets: Array<
+    [string, () => { code: number; stdout: string; stderr: string }]
+  > = [
+    ["finished", () => terminalAt("t7", null, "finished")],
+    ["missing", () => NOT_FOUND],
+    ["zsh", () => terminalAt("t7", ["/bin/zsh", "-l"])],
+    ["-zsh", () => terminalAt("t7", ["-zsh"])],
+    ["bash", () => terminalAt("t7", ["bash"])],
+  ];
+  for (const [name, get] of gets) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    await oldRecord(dir, "t7");
+    const { hc, calls } = leadHc({ get });
+    const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+    const answer = await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { hc, swamp }),
+    );
+    assertEquals(answer.items[0]?.terminal, "t9", name);
+    assertEquals(await firstLine(dir, RECORD(42, 1)), "terminal: t9", name);
+    assertEquals(await commitsTouching(dir, RECORD(42, 1)), 2, name);
+    assertEquals(await porcelain(dir), "", name);
+    const files = await sh(dir, "show", "--name-only", "--format=", "HEAD");
+    assertEquals(files.trim(), RECORD(42, 1), name);
+    assertEquals(verbs(calls), ["get", "ls", "run"], name);
+  }
+});
+
+Deno.test("L5: a record that can't be read, a record with changes, and an hc get that fails start nothing", async () => {
+  const cases: Array<{
+    name: string;
+    setup: (dir: string) => Promise<void>;
+    get?: (t: string) => { code: number; stdout: string; stderr: string };
+    says: string;
+  }> = [
+    {
+      name: "unknown first line",
+      setup: (d) => handWritten(d, RECORD(42, 1), "someone's notes\n"),
+      says: RECORD(42, 1),
+    },
+    {
+      name: "uncommitted change",
+      setup: async (d) => {
+        await oldRecord(d, "t7");
+        await Deno.writeTextFile(`${d}/${RECORD(42, 1)}`, "terminal: t8\n");
+      },
+      says: RECORD(42, 1),
+    },
+    {
+      name: "untracked record",
+      setup: async (d) => {
+        await Deno.mkdir(`${d}/workspaces/factory/out/factory`, {
+          recursive: true,
+        });
+        await Deno.writeTextFile(`${d}/${RECORD(42, 1)}`, "terminal: t8\n");
+      },
+      says: RECORD(42, 1),
+    },
+    {
+      name: "hc get fails",
+      setup: (d) => oldRecord(d, "t7"),
+      get: () => ({ code: 1, stdout: "", stderr: "server down" }),
+      says: "t7",
+    },
+  ];
+  for (const c of cases) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    await c.setup(dir);
+    const before = { head: await head(dir), status: await porcelain(dir) };
+    const { hc, calls } = leadHc({ get: c.get });
+    const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+    const answer = await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { hc, swamp }),
+    );
+    assertEquals(answer.items, [], c.name);
+    assertStringIncludes(answer.text, c.says, c.name);
+    assertStringIncludes(answer.text, "Nothing was started", c.name);
+    assertEquals(calls.filter((x) => x[0] === "run"), [], c.name);
+    assertEquals(
+      { head: await head(dir), status: await porcelain(dir) },
+      before,
+      c.name,
+    );
+  }
+});
+
+Deno.test("L5: a live lead labelled for the handoff but with no record starts nothing and names it", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc, calls } = leadHc({
+    ls: [[lsEntry("t5", "factory-lead-42-old")]],
+    get: (t) => terminalAt(t, ["claude"]),
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertEquals(answer.items, []);
+  assertStringIncludes(answer.text, "t5");
+  assertEquals(calls[0], [
+    "ls",
+    "--json",
+    "--label",
+    "handoff=request-42-v1",
+  ]);
+  assertEquals(verbs(calls), ["ls", "get"]);
+  assertEquals(await exists(`${dir}/${RECORD(42, 1)}`), false);
+});
+
+Deno.test("L5: a labelled terminal back at its shell doesn't stop a new lead", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc, calls } = leadHc({
+    ls: [[lsEntry("t5", "factory-lead-42-old")]],
+    get: (t) => terminalAt(t, ["-zsh"]),
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertEquals(answer.items[0].terminal, "t9");
+  assertEquals(verbs(calls), ["ls", "get", "run"]);
+});
+
+Deno.test("L6: on success startLead neither waits for, ends nor removes the lead", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc, calls } = leadHc();
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  await startLead({ number: 42 }, leadSettings(dir), deps(dir, { hc, swamp }));
+  assertEquals(verbs(calls), ["ls", "run"]);
+});
+
+Deno.test("L7: a first message not sent keeps the lead, records it and shows its screen", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const screen = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join(
+    "\n",
+  ) + "\n ❯ No, exit\n   Yes, I trust this folder\n";
+  const { hc, calls } = leadHc({
+    run: ok({
+      address: "t9",
+      name: LEAD_NAME,
+      first_message: {
+        sent: false,
+        reason:
+          "t9 is blocked (permission); typing would answer its dialog; read its screen first (hc read t9), or --force",
+      },
+      state: "live",
+    }),
+    screen,
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertEquals(
+    calls.filter((c) => c[0] === "kill" || c[0] === "rm"),
+    [],
+  );
+  assert(calls.some((c) => c.join(" ") === "read t9 --json --lines 40"));
+  assertEquals(await firstLine(dir, RECORD(42, 1)), "terminal: t9");
+  assertEquals(await porcelain(dir), "");
+  assertEquals(answer.items[0].terminal, "t9");
+  assertStringIncludes(answer.text, "blocked (permission)");
+  assertStringIncludes(answer.text, "Yes, I trust this folder");
+  assertStringIncludes(answer.text, "line 21");
+  assertEquals(answer.text.includes("line 10\n"), false);
+  assertStringIncludes(answer.text, "answer the dialog");
+  assertStringIncludes(answer.text, "hc attach t9");
+});
+
+Deno.test("L8: hc run failing or timing out ends any terminal by its name and records nothing", async () => {
+  const runs = [
+    { code: 1, stdout: "", stderr: "server busy" },
+    { code: -1, stdout: "", stderr: "hc: Signal timed out." },
+    { code: 0, stdout: "not json", stderr: "" },
+  ];
+  for (const run of runs) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    const before = await head(dir);
+    const { hc, calls } = leadHc({ run });
+    const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+    const answer = await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { hc, swamp }),
+    );
+    assertEquals(answer.items, [], run.stderr);
+    assertStringIncludes(answer.text, "Nothing was started", run.stderr);
+    const after = calls.slice(calls.findIndex((c) => c[0] === "run") + 1);
+    assertEquals(after.slice(0, 2), [
+      ["kill", LEAD_NAME, "--json"],
+      ["rm", LEAD_NAME, "--json"],
+    ], run.stderr);
+    assertEquals(await head(dir), before, run.stderr);
+    assertEquals(await porcelain(dir), "", run.stderr);
+    assertEquals(await exists(`${dir}/${RECORD(42, 1)}`), false, run.stderr);
+  }
+});
+
+Deno.test("L8: a terminal hc made after its run failed is found by its label and ended", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc, calls } = leadHc({
+    run: { code: -1, stdout: "", stderr: "hc: Signal timed out." },
+    ls: [[], [lsEntry("t9", LEAD_NAME), lsEntry("t5", "someone-else")]],
+    kill: (_t, n) => n === 1 ? NOT_FOUND : ok({}),
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertStringIncludes(answer.text, "Nothing was started");
+  const after = calls.slice(calls.findIndex((c) => c[0] === "run") + 1);
+  assertEquals(after, [
+    ["kill", LEAD_NAME, "--json"],
+    ["rm", LEAD_NAME, "--json"],
+    ["ls", "--json", "--label", "handoff=request-42-v1"],
+    ["kill", "t9", "--json"],
+    ["rm", "t9", "--json"],
+  ]);
+});
+
+Deno.test("L8: a record that can't be committed ends the lead and leaves the exchange as it was", async () => {
+  for (const replacing of [false, true]) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    if (replacing) await oldRecord(dir, "t7");
+    const old = replacing
+      ? await Deno.readTextFile(`${dir}/${RECORD(42, 1)}`)
+      : null;
+    await Deno.writeTextFile(
+      `${dir}/.git/hooks/pre-commit`,
+      "#!/bin/sh\nexit 1\n",
+    );
+    await Deno.chmod(`${dir}/.git/hooks/pre-commit`, 0o755);
+    const before = { head: await head(dir), status: await porcelain(dir) };
+    const { hc, calls } = leadHc();
+    const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+    const answer = await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { hc, swamp }),
+    );
+    const label = replacing ? "replacing" : "new";
+    assertEquals(answer.items, [], label);
+    assertStringIncludes(answer.text, "Nothing was started", label);
+    assertEquals(
+      calls.filter((c) => c[0] === "kill" || c[0] === "rm"),
+      [["kill", "t9", "--json"], ["rm", "t9", "--json"]],
+      label,
+    );
+    assertEquals(
+      { head: await head(dir), status: await porcelain(dir) },
+      before,
+      label,
+    );
+    if (replacing) {
+      assertEquals(
+        await Deno.readTextFile(`${dir}/${RECORD(42, 1)}`),
+        old,
+        label,
+      );
+    } else {
+      assertEquals(await exists(`${dir}/${RECORD(42, 1)}`), false, label);
+    }
+  }
+});
+
+Deno.test("F3: a busy index.lock is retried and the lead is kept", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const real = realGit(dir);
+  let adds = 0;
+  const git: Exec = (args) => {
+    if (args[0] === "add" && ++adds === 1) {
+      return Promise.resolve({
+        code: 128,
+        stdout: "",
+        stderr:
+          `fatal: Unable to create '${dir}/.git/index.lock': File exists.`,
+      });
+    }
+    return real(args);
+  };
+  const { hc, calls } = leadHc();
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, {
+      git,
+      hc,
+      swamp,
+      sleep: () => Promise.resolve(),
+    }),
+  );
+  assertEquals(answer.items[0].terminal, "t9");
+  assertEquals(calls.filter((c) => c[0] === "kill"), []);
+  assertEquals(await firstLine(dir, RECORD(42, 1)), "terminal: t9");
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("F3: a record the new lead already committed counts as recorded", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  let leadsCommit = "";
+  const { hc, calls } = leadHc({
+    onRun: async () => {
+      await handWritten(
+        dir,
+        RECORD(42, 1),
+        "terminal: t9\nClaude Code lead, now, brief x\n",
+      );
+      leadsCommit = await head(dir);
+    },
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp, sleep: () => Promise.resolve() }),
+  );
+  assertEquals(answer.items[0].commit, leadsCommit);
+  assertEquals(calls.filter((c) => c[0] === "kill"), []);
+  assertEquals(await commitsTouching(dir, RECORD(42, 1)), 1);
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("G5: a record the new lead has written but not yet committed is waited for", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc, calls } = leadHc({
+    onRun: async () => {
+      await Deno.mkdir(`${dir}/workspaces/factory/out/factory`, {
+        recursive: true,
+      });
+      await Deno.writeTextFile(
+        `${dir}/${RECORD(42, 1)}`,
+        "terminal: t9\nClaude Code lead, now, brief x\n",
+      );
+    },
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  let slept = 0;
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, {
+      hc,
+      swamp,
+      sleep: async () => {
+        if (++slept === 1) {
+          await sh(dir, "add", RECORD(42, 1));
+          await sh(
+            dir,
+            "commit",
+            "-q",
+            "-m",
+            "lead record",
+            "--",
+            RECORD(42, 1),
+          );
+        }
+      },
+    }),
+  );
+  assertEquals(answer.items[0].terminal, "t9");
+  assertEquals(answer.items[0].commit, await head(dir));
+  assertEquals(calls.filter((c) => c[0] === "kill"), []);
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("startLead without leadTemplate or leadCwd names each one and reads nothing", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const both = await startLead({ number: 42 }, settings(dir), deps(dir));
+  assertEquals(both.items, []);
+  assertStringIncludes(both.text, "leadTemplate");
+  assertStringIncludes(both.text, "leadCwd");
+  const one = await startLead(
+    { number: 42 },
+    { ...settings(dir), leadTemplate: "claude-lead" },
+    deps(dir),
+  );
+  assertStringIncludes(one.text, "leadCwd");
+  assertEquals(one.text.includes("leadTemplate"), false);
+});
+
+Deno.test("G1: only startLead's hc run is bounded at 10 s; invokeAndParse's keeps 30 s", async () => {
+  assertEquals(hcTimeoutMs(["run", "--bg"], undefined, 60), 30_000);
+  assertEquals(hcTimeoutMs(["get", "t1"], undefined, 60), 30_000);
+  assertEquals(hcTimeoutMs(["wait", "t1"], undefined, 60), 90_000);
+  assertEquals(hcTimeoutMs(["run", "--bg"], 10_000, 60), 10_000);
+  const dir = await exchange();
+  const timeouts: Array<[string, number | undefined]> = [];
+  const hc: Exec = (args, timeoutMs) => {
+    timeouts.push([args[0], timeoutMs]);
+    return Promise.resolve(
+      args[0] === "run"
+        ? { code: 1, stdout: "", stderr: "no" }
+        : { code: 0, stdout: "{}", stderr: "" },
+    );
+  };
+  await assertRejects(() =>
+    invokeAndParse({ prompt: "p", tags: {} }, settings(dir), deps(dir, { hc }))
+  );
+  assertEquals(timeouts[0], ["run", undefined]);
+});
+
+Deno.test("startLead writes a result its schema accepts", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc } = leadHc();
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  using _ = stub(behaviour, "deps", () => deps(dir, { hc, swamp }));
+  const method = model.methods.startLead;
+  let written: Record<string, unknown> = {};
+  await method.execute(method.arguments.parse({ number: 42 }), {
+    globalArgs: leadSettings(dir),
+    writeResource: (_s: string, n: string, d: Record<string, unknown>) => {
+      written = d;
+      return Promise.resolve({ name: n });
+    },
+  });
+  assertEquals(ResultSchema.safeParse(written).success, true);
+  assertEquals((written.args as Record<string, unknown>).number, 42);
+  assertEquals(method.arguments.safeParse({ number: 0 }).success, false);
+});
+
+// ----------------------------------------------------- L1: the recipe
+
+const START_LEAD = "workflow-agent-exchange-recipe-start-lead.yaml";
+
+Deno.test("L1: 'start a factory lead for #42' reaches only the start-lead recipe, with its number", async () => {
+  const recipes = await Promise.all([...RECIPES, START_LEAD].map(recipe));
+  const reach = (phrase: string) =>
+    recipes.flatMap((r) => {
+      const m = new RegExp(`^(?:${r.tag.pattern})$`, "i").exec(phrase);
+      return m ? [{ ...r, captures: m.slice(1) }] : [];
+    });
+  for (
+    const [phrase, captured] of [
+      ["start a factory lead for #42", "42"],
+      ["Start a factory lead for 7.", "7"],
+    ]
+  ) {
+    const found = reach(phrase);
+    assertEquals(found.map((f) => f.file), [START_LEAD], phrase);
+    assertEquals(found[0].captures, [captured], phrase);
+    assertEquals(found[0].steps.length, 1, phrase);
+    assertEquals(found[0].steps[0].task.methodName, "startLead", phrase);
+    assertEquals(found[0].steps[0].task.inputs, {
+      number: "${{ inputs.number }}",
+    });
+  }
+  for (
+    const phrase of ["start a factory lead for #0", "start a desk lead for #42"]
+  ) {
+    assertEquals(reach(phrase).length, 0, phrase);
+  }
+  assertEquals(reach("hand #42 to factory").map((f) => f.file), [RECIPES[0]]);
+  assertEquals(
+    reach("pick up the last thing from capture").map((f) => f.file),
+    [RECIPES[1]],
+  );
+});
+
+Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty and names this request", async () => {
+  const r = await recipe(START_LEAD);
+  assertEquals(r.tag.id, "agent-exchange-start-lead");
+  assertEquals(r.tag.extension, "@puddleworks/agent-exchange");
+  assertEquals(r.tag.dataName, "result");
+  assertEquals(r.tag.template, "{text}");
+  assertEquals(r.tag.empty, LEAD_EMPTY);
+  assertEquals(r.tag.inputs, { number: { capture: 1, as: "int" } });
+  assertEquals(r.tag.source, { url: LEAD_URL, version: 1 });
+  assertEquals(r.steps[0].task.modelIdOrName, "agent-exchange-model");
+  assert(r.wf.tags.maxReruns);
+  assert(r.wf.tags.maxWallClock);
+  const manifest = parse(
+    await Deno.readTextFile(new URL("../../manifest.yaml", import.meta.url)),
+  ) as { workflows: string[]; version: string; additionalFiles: string[] };
+  assert(manifest.workflows.includes(START_LEAD));
+  assertEquals(manifest.version, model.version);
+  assertEquals(model.version, "2026.12.05.1");
+  assert(
+    manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
+  );
+});
+
+Deno.test("the app definition lists every setting, none sensitive", async () => {
+  const def = JSON.parse(
+    await Deno.readTextFile(
+      new URL("../../agent-exchange.app-definition.json", import.meta.url),
+    ),
+  ) as {
+    apiVersion: string;
+    kind: string;
+    extension: string;
+    workflow: string;
+    settings: Array<{ name: string; description: string; sensitive: boolean }>;
+  };
+  assertEquals(def.apiVersion, "puddleworks.dev/app-definition/v1");
+  assertEquals(def.kind, "AppDefinition");
+  assertEquals(def.extension, "@puddleworks/agent-exchange");
+  assertEquals(def.workflow, "@puddleworks/agent-exchange");
+  assertEquals(
+    def.settings.map((s) => s.name).sort(),
+    Object.keys(model.globalArguments.shape).sort(),
+  );
+  for (const s of def.settings) {
+    assertEquals(s.sensitive, false, s.name);
+    assert(s.description.length > 10, s.name);
+  }
 });

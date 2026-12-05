@@ -1,0 +1,32 @@
+id: 7d9fa8e5-5898-4cda-bd92-e6e85b5e389f
+name: "@puddleworks/agent-exchange-recipe-start-lead"
+description: >-
+  Start a factory lead on Capture request #N's claimed handoff: a Herdr
+  terminal from the lead template in the builder's folder, with no parent, and
+  its lead record committed to the exchange. The puddlerouterRecipe tag is the
+  recipe puddlerouter reads: the phrasing it matches (a regex that must match
+  the whole turn), the data to show and how. It calls the same method as this
+  workflow's one step.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+  puddlerouterRecipe: '{"id":"agent-exchange-start-lead","extension":"@puddleworks/agent-exchange","pattern":"^start a factory lead for #?([1-9][0-9]*)(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","empty":"No claimed handoff to factory for that request. Hand it to factory and pick it up first.","source":{"url":"http://127.0.0.1:3002/requests/e2d6574b-9005-4253-874e-33c44647f0e5","version":1}}'
+inputs:
+  type: object
+  properties:
+    number:
+      type: integer
+      description: "The Capture request whose claimed handoff gets a factory lead, such as 42."
+  required:
+    - number
+jobs:
+  - name: main
+    steps:
+      - name: start-lead
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: startLead
+          inputs:
+            number: ${{ inputs.number }}

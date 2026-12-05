@@ -1,0 +1,53 @@
+{
+  "apiVersion": "puddleworks.dev/app-definition/v1",
+  "kind": "AppDefinition",
+  "extension": "@puddleworks/agent-exchange",
+  "workflow": "@puddleworks/agent-exchange",
+  "settings": [
+    {
+      "name": "exchangeDir",
+      "description": "Absolute path of the agent exchange Git repo, such as ~/git/agent-exchange expanded.",
+      "sensitive": false
+    },
+    {
+      "name": "captureRepoDir",
+      "description": "Absolute path of the swamp repo that runs Capture (the desk).",
+      "sensitive": false
+    },
+    {
+      "name": "captureAs",
+      "description": "Your email in Capture's people list; Capture commands act as this person.",
+      "sensitive": false
+    },
+    {
+      "name": "sender",
+      "description": "The exchange name handoffs come from, such as capture: they are written under in/from-<sender>/.",
+      "sensitive": false
+    },
+    {
+      "name": "hcBin",
+      "description": "The herdr-core binary or its hc alias.",
+      "sensitive": false
+    },
+    {
+      "name": "agentTemplate",
+      "description": "The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker.",
+      "sensitive": false
+    },
+    {
+      "name": "agentCwd",
+      "description": "Working directory the herdr agent starts in.",
+      "sensitive": false
+    },
+    {
+      "name": "leadTemplate",
+      "description": "The hc lead template startLead starts, such as claude-lead. Leave it unset if you don't start leads; startLead then refuses and names it.",
+      "sensitive": false
+    },
+    {
+      "name": "leadCwd",
+      "description": "The builder's folder the factory lead starts in, such as ~/dev/builder-workbench expanded. Leave it unset if you don't start leads; startLead then refuses and names it.",
+      "sensitive": false
+    }
+  ]
+}
