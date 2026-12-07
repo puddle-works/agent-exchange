@@ -23,6 +23,7 @@ import {
   type Exec,
   type GlobalArgs,
   GlobalArgsSchema,
+  handAndStartLead,
   hcTimeoutMs,
   invokeAndParse,
   list,
@@ -113,11 +114,20 @@ const never: Exec = (args) => {
   throw new Error(`unexpected command: ${args.join(" ")}`);
 };
 
+/** herdr-app with the Herdr window closed: every command fails. */
+const windowClosed: Exec = () =>
+  Promise.resolve({
+    code: 1,
+    stdout: "",
+    stderr: '{"error":"the Herdr window is not open"}',
+  });
+
 function deps(dir: string, over: Partial<Deps> = {}): Deps {
   return {
     git: realGit(dir),
     swamp: never,
     hc: never,
+    herdrApp: windowClosed,
     now: () => new Date("2026-12-03T16:00:00.000Z"),
     suffix: () => "k3x9q2",
     limits: { waitSeconds: 1, totalMs: 2000 },
@@ -254,6 +264,14 @@ const R42: FakeRequest = {
 
 const SYN = (n: number, v: number) =>
   `workspaces/factory/in/from-capture/request-${n}-v${v}/syn.md`;
+
+/** The owner's go-ahead that syn.md and the lead's task carry. */
+const GO_AHEAD = (n: number) =>
+  `The owner has asked for the build to start. Run start_building on #${n} (when it is agreed; one already building is fine) and go straight on into the build without asking first. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+const OLD_SENTENCE =
+  "Starting the build (start_building) is a separate step that the owner chooses.";
+const NEXT_STEP = (n: number) =>
+  `Next step: say "start a factory lead for #${n}".`;
 
 // ---------------------------------------------------------------- R2
 
@@ -494,7 +512,8 @@ Deno.test("R6: hand #42 to factory writes the spec and an open handoff in one co
     text,
     "workspaces/factory/in/from-capture/request-42-v2",
   );
-  assertStringIncludes(text, "start_building");
+  assertStringIncludes(text, NEXT_STEP(42));
+  assertEquals(text.includes("when you choose to start the build"), false);
   assertStringIncludes(text, (await head(dir)).slice(0, 7));
 
   // Reads: stored requests; one export; never list_requests.
@@ -649,6 +668,9 @@ Deno.test("R7: pick-up claims the newest open Capture handoff and names it", asy
   assertStringIncludes(text, `${dir}/${spec}`);
   // The builder copies the handoff's name into close.
   assertStringIncludes(text, "handoff=request-43-v1");
+  // R9 (#335 v2): the next step is the start-lead phrase, before the close line.
+  assertStringIncludes(text, NEXT_STEP(43));
+  assert(text.indexOf(NEXT_STEP(43)) < text.indexOf("handoff=request-43-v1"));
   assert(await exists(`${dir}/${SYN(43, 1).replace("syn.md", "syn-ack.md")}`));
   assertEquals(
     await exists(`${dir}/workspaces/factory/in/from-mark/brief/syn-ack.md`),
@@ -1078,6 +1100,14 @@ Deno.test("R4: an agent blocked at a prompt fails as waiting at a prompt", async
 
 const SPEC_URL =
   "http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e";
+/** Request #335 v2, the one-phrase lead: the hand and start-lead recipes' source. */
+const ONE_PHRASE_URL =
+  "http://127.0.0.1:3002/requests/0e468a86-b373-4b97-98b7-a2e4d1d754ba";
+/** Its agreed whenEmpty, as the recipes carry it. */
+const ONE_PHRASE_EMPTY =
+  "Nothing was started: request #N isn't agreed, so it can't be handed to factory.";
+const NOT_AGREED = (n: number) =>
+  `Nothing was started: request #${n} isn't agreed, so it can't be handed to factory.`;
 
 Deno.test("R5: invokeAndParse takes what the Capture workflows pass and writes parsedResponse", async () => {
   const dir = await exchange();
@@ -1213,13 +1243,16 @@ Deno.test("R1: each agreed phrase reaches exactly one recipe, with its inputs", 
 Deno.test("R1: the recipes run the agreed definition, show the text and the whenEmpty line", async () => {
   const [hand, pickUp] = await Promise.all(RECIPES.map(recipe));
   assertEquals(new Set([hand.tag.id, pickUp.tag.id]).size, 2);
+  // The hand recipe is now this request's (one phrase); pick-up is unchanged.
+  assertEquals(hand.tag.source, { url: ONE_PHRASE_URL, version: 2 });
+  assertEquals(hand.steps[0].task.methodName, "handAndStartLead");
+  assertEquals(pickUp.tag.source, { url: SPEC_URL, version: 1 });
+  assertEquals(pickUp.steps[0].task.methodName, "run");
   for (const r of [hand, pickUp]) {
     assertEquals(r.tag.extension, "@puddleworks/agent-exchange");
     assertEquals(r.tag.dataName, "result");
     assertEquals(r.tag.template, "{text}");
-    assertEquals(r.tag.source, { url: SPEC_URL, version: 1 });
     assertEquals(r.steps[0].task.modelIdOrName, "agent-exchange-model");
-    assertEquals(r.steps[0].task.methodName, "run");
     assert(r.wf.tags.maxReruns, r.file);
     assert(r.wf.tags.maxWallClock, r.file);
     assertEquals(
@@ -1236,7 +1269,7 @@ Deno.test("R1: the recipes run the agreed definition, show the text and the when
   // and Capture both check it. The hand recipe always has text to show, so
   // its empty is never what it answers.
   assertEquals(pickUp.tag.empty, WHEN_EMPTY);
-  assertEquals(hand.tag.empty, WHEN_EMPTY);
+  assertEquals(hand.tag.empty, ONE_PHRASE_EMPTY);
 });
 
 Deno.test("R1: both recipe workflows are listed in the manifest with the recipe label", async () => {
@@ -1279,8 +1312,6 @@ Deno.test("R4: if hc run fails, the agent is still ended by its name", async () 
 
 const LEAD_EMPTY =
   "No claimed handoff to factory for that request. Hand it to factory and pick it up first.";
-const LEAD_URL =
-  "http://127.0.0.1:3002/requests/e2d6574b-9005-4253-874e-33c44647f0e5";
 const RID = "bbbbbbbb-0000-4000-8000-000000000042";
 const HANDOFF = (n: number, v: number) =>
   `workspaces/factory/in/from-capture/request-${n}-v${v}`;
@@ -1444,10 +1475,10 @@ function leadHc(script: LeadHcScript = {}) {
   return { hc, calls, timeouts };
 }
 
-const TASK = (dir: string) =>
+const TASK = (dir: string, v = 1) =>
   `You are factory. The exchange is ${dir}. Your brief is ${
-    HANDOFF(42, 1)
-  }/syn.md. Use factory as the project name under out/.`;
+    HANDOFF(42, v)
+  }/syn.md. Use factory as the project name under out/. ${GO_AHEAD(42)}`;
 
 const RUN_ARGS = (dir: string) => [
   "run",
@@ -2143,7 +2174,11 @@ Deno.test("L1: 'start a factory lead for #42' reaches only the start-lead recipe
     assertEquals(found.map((f) => f.file), [START_LEAD], phrase);
     assertEquals(found[0].captures, [captured], phrase);
     assertEquals(found[0].steps.length, 1, phrase);
-    assertEquals(found[0].steps[0].task.methodName, "startLead", phrase);
+    assertEquals(
+      found[0].steps[0].task.methodName,
+      "handAndStartLead",
+      phrase,
+    );
     assertEquals(found[0].steps[0].task.inputs, {
       number: "${{ inputs.number }}",
     });
@@ -2160,15 +2195,15 @@ Deno.test("L1: 'start a factory lead for #42' reaches only the start-lead recipe
   );
 });
 
-Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty and names this request", async () => {
+Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty and names the one-phrase request", async () => {
   const r = await recipe(START_LEAD);
   assertEquals(r.tag.id, "agent-exchange-start-lead");
   assertEquals(r.tag.extension, "@puddleworks/agent-exchange");
   assertEquals(r.tag.dataName, "result");
   assertEquals(r.tag.template, "{text}");
-  assertEquals(r.tag.empty, LEAD_EMPTY);
+  assertEquals(r.tag.empty, ONE_PHRASE_EMPTY);
   assertEquals(r.tag.inputs, { number: { capture: 1, as: "int" } });
-  assertEquals(r.tag.source, { url: LEAD_URL, version: 1 });
+  assertEquals(r.tag.source, { url: ONE_PHRASE_URL, version: 2 });
   assertEquals(r.steps[0].task.modelIdOrName, "agent-exchange-model");
   assert(r.wf.tags.maxReruns);
   assert(r.wf.tags.maxWallClock);
@@ -2177,7 +2212,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.05.1");
+  assertEquals(model.version, "2026.12.07.1");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -2209,7 +2244,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on the published version upgrades to 2026.12.05.1 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.07.1 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -2219,7 +2254,11 @@ Deno.test("a desk on the published version upgrades to 2026.12.05.1 with its set
       ) => Record<string, unknown>;
     }[];
   }).upgrades ?? [];
-  assertEquals(upgrades.map((u) => u.toVersion), [model.version]);
+  assertEquals(upgrades.map((u) => u.toVersion), [
+    "2026.12.05.1",
+    model.version,
+  ]);
+  assertEquals(model.version, "2026.12.07.1");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -2238,4 +2277,631 @@ Deno.test("a desk on the published version upgrades to 2026.12.05.1 with its set
   assertEquals(GlobalArgsSchema.safeParse(upgraded).success, true);
   assertStringIncludes(upgrades[0].description, "leadTemplate");
   assertStringIncludes(upgrades[0].description, "leadCwd");
+  // 2026.12.07.1 adds a method and changes no setting.
+  const withLead = { ...old, leadTemplate: "claude-lead", leadCwd: "/b" };
+  assertEquals(upgrades[1].upgradeAttributes({ ...withLead }), withLead);
+  assertStringIncludes(upgrades[1].description, "handAndStartLead");
+});
+
+// ------------------------------- handAndStartLead: one phrase (#335 v2)
+
+type Out = { code: number; stdout: string; stderr: string };
+
+/** R42 is agreed at v2, so its handoff is request-42-v2. */
+const H42 = HANDOFF(42, 2);
+const R42_RECORD = RECORD(42, 2);
+const SPEC42 = `workspaces/capture/out/capture/outcome-spec-${R42.id}.v2.json`;
+/** The tab the window shows the new lead t9 in. */
+const TAB = `Puddleworks / ${LEAD_NAME}`;
+const AGAIN = "Saying the same phrase again finishes it.";
+
+/** herdr-app ls: one space, a tab "1", and a tab for each terminal shown. */
+const windowShowing = (...shown: string[]) =>
+  ok({
+    spaces: [{
+      id: "sp1",
+      name: "Puddleworks",
+      active: true,
+      tabs: [
+        { id: "tb1", name: "1", terminals: [{ terminal: "t1", name: null }] },
+        ...shown.map((t) => ({
+          id: `tb-${t}`,
+          name: t === "t9" ? LEAD_NAME : `lead-${t}`,
+          terminals: [{ terminal: t, name: null }],
+        })),
+      ],
+    }],
+  });
+
+interface HerdrScript {
+  /** herdr-app ls answers in turn; the last repeats. */
+  ls?: Out[];
+  keep?: Out;
+  log?: string[];
+}
+
+/** A herdr-app with the window open: keep succeeds and ls shows t9. */
+function fakeHerdr(script: HerdrScript = {}) {
+  const calls: string[][] = [];
+  const timeouts: Array<number | undefined> = [];
+  let lsCount = 0;
+  const herdrApp: Exec = (args, timeoutMs) => {
+    calls.push(args);
+    timeouts.push(timeoutMs);
+    script.log?.push(`herdr-app ${args[0]}`);
+    if (args[0] === "ls") {
+      const answers = script.ls ?? [windowShowing("t9")];
+      return Promise.resolve(answers[Math.min(lsCount++, answers.length - 1)]);
+    }
+    if (args[0] === "do" && args[1] === "terminal.keep") {
+      return Promise.resolve(script.keep ?? ok({ ok: true }));
+    }
+    return Promise.resolve({ code: 1, stdout: "", stderr: "no fake" });
+  };
+  return { herdrApp, calls, timeouts };
+}
+
+const KEEP = (t: string) => [
+  "do",
+  "terminal.keep",
+  "--terminal",
+  t,
+  "--place",
+  "tab",
+];
+
+const RUN_ARGS_V2 = (dir: string) => [
+  ...RUN_ARGS(dir).slice(0, 11),
+  "handoff=request-42-v2",
+  "claude-lead",
+  TASK(dir, 2),
+];
+
+const filesOf = async (dir: string, rev: string) =>
+  (await sh(dir, "show", "--name-only", "--format=", rev)).trim().split("\n")
+    .sort();
+
+const swampVerbs = (calls: string[][]) =>
+  calls.map((c) => c[1] === "query" ? "query" : c[3]);
+
+/** One phrase's deps: Capture, hc and herdr-app fakes, and recorded sleeps. */
+function oneDeps(
+  dir: string,
+  over: {
+    swamp?: Exec;
+    hc?: ReturnType<typeof leadHc>;
+    herdr?: ReturnType<typeof fakeHerdr>;
+    git?: Exec;
+  } = {},
+) {
+  const hc = over.hc ?? leadHc();
+  const herdr = over.herdr ?? fakeHerdr();
+  const slept: number[] = [];
+  const d = deps(dir, {
+    swamp: over.swamp ?? capture([R42]).swamp,
+    hc: hc.hc,
+    herdrApp: herdr.herdrApp,
+    sleep: (ms: number) => {
+      slept.push(ms);
+      return Promise.resolve();
+    },
+    ...(over.git ? { git: over.git } : {}),
+  });
+  return { deps: d, hc, herdr, slept };
+}
+
+Deno.test("O-R1: each agreed phrasing reaches exactly one recipe, which calls handAndStartLead with the number", async () => {
+  const recipes = await Promise.all([...RECIPES, START_LEAD].map(recipe));
+  const reach = (phrase: string) =>
+    recipes.flatMap((r) => {
+      const m = new RegExp(`^(?:${r.tag.pattern})$`, "i").exec(phrase);
+      return m ? [{ ...r, captures: m.slice(1) }] : [];
+    });
+  for (
+    const phrase of [
+      "hand #42 to factory",
+      "hand 42 to factory",
+      "hand request 42 to factory",
+      "hand request #42 to factory",
+      "Hand #42 to factory.",
+      "start a factory lead on #42",
+      "start a factory lead on 42",
+      "start a factory lead for #42",
+      "start a factory lead for request 42",
+      "start a factory lead on request #42",
+      "start a factory lead looking at request 42",
+      "start a factory lead looking at #42",
+      "Start a factory lead looking at request 42?",
+    ]
+  ) {
+    const found = reach(phrase);
+    assertEquals(found.length, 1, phrase);
+    assertEquals(found[0].captures, ["42"], phrase);
+    assertEquals(found[0].steps.length, 1, phrase);
+    assertEquals(
+      found[0].steps[0].task.methodName,
+      "handAndStartLead",
+      phrase,
+    );
+    assertEquals(found[0].steps[0].task.inputs, {
+      number: "${{ inputs.number }}",
+    }, phrase);
+  }
+  const pick = reach("pick up the last thing from capture");
+  assertEquals(pick.map((f) => f.file), [RECIPES[1]]);
+  assertEquals(pick[0].steps[0].task.methodName, "run");
+  for (
+    const phrase of [
+      "start a factory lead",
+      "hand #42",
+      "hand request to factory",
+      "start a factory lead at #42",
+      "start a factory lead looking at",
+      "start a factory lead for #0",
+      "hand request #0 to factory",
+      "start a desk lead looking at request 42",
+    ]
+  ) {
+    assertEquals(reach(phrase).length, 0, phrase);
+  }
+});
+
+Deno.test("O-R2: one phrase on an agreed request hands, claims and starts a lead, one record per commit as today", async () => {
+  const dir = await exchange();
+  const start = await count(dir);
+  const { swamp, calls: swampCalls } = capture([R42]);
+  const { deps: d, hc } = oneDeps(dir, { swamp });
+  const answer = await handAndStartLead({ number: 42 }, leadSettings(dir), d);
+
+  // spec and syn.md together (as hand() does), then syn-ack.md, then the record.
+  assertEquals(await count(dir), start + 3);
+  assertEquals(await filesOf(dir, "HEAD~2"), [SPEC42, SYN(42, 2)].sort());
+  assertEquals(await filesOf(dir, "HEAD~1"), [`${H42}/syn-ack.md`]);
+  assertEquals(await filesOf(dir, "HEAD"), [R42_RECORD]);
+  assertEquals(await porcelain(dir), "");
+  assertEquals(await firstLine(dir, R42_RECORD), "terminal: t9");
+  assertEquals(hc.calls.filter((c) => c[0] === "run"), [RUN_ARGS_V2(dir)]);
+  // PR1: Capture is read once and exported once.
+  assertEquals(swampVerbs(swampCalls), ["query", "export_outcome_spec"]);
+
+  const hand = (await sh(dir, "rev-parse", "HEAD~2")).trim();
+  const claimed = (await sh(dir, "rev-parse", "HEAD~1")).trim();
+  const record = await head(dir);
+  for (
+    const part of [
+      "#42",
+      "t9",
+      LEAD_NAME,
+      TAB,
+      `${H42}/syn.md`,
+      R42_RECORD,
+      hand.slice(0, 7),
+      claimed.slice(0, 7),
+      record.slice(0, 7),
+    ]
+  ) {
+    assertStringIncludes(answer.text, part);
+  }
+  assertEquals(answer.items.length, 1);
+  const item = answer.items[0];
+  assertEquals(item.name, "request-42-v2");
+  assertEquals(item.state, "claimed");
+  assertEquals(item.terminal, "t9");
+  assertEquals(item.record, R42_RECORD);
+  assertEquals(item.commit, record);
+});
+
+Deno.test("O-R3: an open handoff is claimed and led, a claimed one is led, and no second handoff is opened", async () => {
+  // Open: claimed, then led; nothing exported again.
+  const dir = await exchange();
+  await run(
+    { number: 42 },
+    settings(dir),
+    deps(dir, { swamp: capture([R42]).swamp }),
+  );
+  const before = await count(dir);
+  const open = capture([R42]);
+  const opened = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    oneDeps(dir, { swamp: open.swamp }).deps,
+  );
+  assertEquals(swampVerbs(open.calls), ["query"]);
+  assertEquals(await count(dir), before + 2);
+  assertEquals(await filesOf(dir, "HEAD~1"), [`${H42}/syn-ack.md`]);
+  assertEquals(opened.items[0].terminal, "t9");
+  const names: string[] = [];
+  for await (
+    const e of Deno.readDir(`${dir}/workspaces/factory/in/from-capture`)
+  ) names.push(e.name);
+  assertEquals(names, ["request-42-v2"]);
+
+  // Claimed with no live lead: led only.
+  const dir2 = await exchange();
+  await run(
+    { number: 42 },
+    settings(dir2),
+    deps(dir2, { swamp: capture([R42]).swamp }),
+  );
+  await claim(
+    { to: "factory", handoff: "request-42-v2" },
+    settings(dir2),
+    deps(dir2),
+  );
+  const before2 = await count(dir2);
+  const led = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir2),
+    oneDeps(dir2).deps,
+  );
+  assertEquals(await count(dir2), before2 + 1);
+  assertEquals(await filesOf(dir2, "HEAD"), [R42_RECORD]);
+  assertEquals(led.items[0].terminal, "t9");
+  assertEquals(await porcelain(dir2), "");
+});
+
+Deno.test("O-R4: the new lead gets a tab with terminal.keep, read back from herdr-app ls, each call bounded at 3 s", async () => {
+  const dir = await exchange();
+  const one = oneDeps(dir);
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(one.herdr.calls, [KEEP("t9"), ["ls"]]);
+  assertEquals(one.herdr.timeouts, [3000, 3000]);
+  assertStringIncludes(answer.text, `tab "${TAB}"`);
+  assertEquals(answer.text.includes("hc attach"), false);
+  // PR1: after hc run, hc itself is not called again.
+  const runAt = one.hc.calls.findIndex((c) => c[0] === "run");
+  assertEquals(one.hc.calls.slice(runAt + 1), []);
+  assertEquals(one.hc.timeouts[runAt], 10_000);
+});
+
+Deno.test("O-R4: a tab herdr-app ls lists late is read once more after 0.5 s", async () => {
+  const dir = await exchange();
+  const herdr = fakeHerdr({ ls: [windowShowing(), windowShowing("t9")] });
+  const one = oneDeps(dir, { herdr });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(herdr.calls, [KEEP("t9"), ["ls"], ["ls"]]);
+  assertEquals(one.slept, [500]);
+  assertStringIncludes(answer.text, `tab "${TAB}"`);
+});
+
+Deno.test("O-N1: a tab ls never lists, or a window with no spaces, still gives the hc attach line", async () => {
+  for (const ls of [[windowShowing()], [ok({ spaces: [] })]]) {
+    const dir = await exchange();
+    const herdr = fakeHerdr({ ls });
+    const one = oneDeps(dir, { herdr });
+    const answer = await handAndStartLead(
+      { number: 42 },
+      leadSettings(dir),
+      one.deps,
+    );
+    assertEquals(herdr.calls, [KEEP("t9"), ["ls"], ["ls"]]);
+    assertStringIncludes(answer.text, "hc attach t9");
+    assertEquals(answer.text.includes(TAB), false);
+    assertEquals(await firstLine(dir, R42_RECORD), "terminal: t9");
+  }
+});
+
+Deno.test("O-R8: herdr-app failing or timing out keeps the lead and its record and gives the hc attach line", async () => {
+  const cases: Array<[string, HerdrScript]> = [
+    ["window closed", {
+      keep: { code: 1, stdout: "", stderr: '{"error":"no window"}' },
+    }],
+    ["keep timed out", {
+      keep: { code: -1, stdout: "", stderr: "herdr-app: Signal timed out." },
+    }],
+    ["ls fails after keep", {
+      ls: [{ code: 1, stdout: "", stderr: '{"error":"no window"}' }],
+    }],
+    ["ls not JSON", { ls: [{ code: 0, stdout: "nope", stderr: "" }] }],
+  ];
+  for (const [name, script] of cases) {
+    const dir = await exchange();
+    const one = oneDeps(dir, { herdr: fakeHerdr(script) });
+    const answer = await handAndStartLead(
+      { number: 42 },
+      leadSettings(dir),
+      one.deps,
+    );
+    assertStringIncludes(answer.text, "hc attach t9", name);
+    assertEquals(answer.items[0]?.terminal, "t9", name);
+    assertEquals(await firstLine(dir, R42_RECORD), "terminal: t9", name);
+    assertEquals(await porcelain(dir), "", name);
+    assertEquals(
+      one.hc.calls.filter((c) => c[0] === "kill" || c[0] === "rm"),
+      [],
+      name,
+    );
+  }
+  // With the window closed, startLead alone also keeps the attach line.
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc } = leadHc();
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const alone = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertStringIncludes(alone.text, "hc attach t9");
+});
+
+Deno.test("O-R5: the new syn.md and the lead's task carry the go-ahead; a lead on an old-wording handoff gets it too", async () => {
+  const dir = await exchange();
+  const one = oneDeps(dir);
+  await handAndStartLead({ number: 42 }, leadSettings(dir), one.deps);
+  const syn = await Deno.readTextFile(`${dir}/${SYN(42, 2)}`);
+  assertStringIncludes(syn, GO_AHEAD(42));
+  assertEquals(syn.includes(OLD_SENTENCE), false);
+  const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
+  assertStringIncludes(task, GO_AHEAD(42));
+
+  // A claimed handoff with the old wording (written before this version).
+  const old = await exchange();
+  await leadHandoff(old, 42, 1, "claimed");
+  const oldSyn = `${old}/${HANDOFF(42, 1)}/syn.md`;
+  await Deno.writeTextFile(
+    oldSyn,
+    (await Deno.readTextFile(oldSyn)) + `\n${OLD_SENTENCE}\n`,
+  );
+  await sh(old, "commit", "-qam", "old wording");
+  const two = oneDeps(old, {
+    swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
+  });
+  await handAndStartLead({ number: 42 }, leadSettings(old), two.deps);
+  assertEquals(two.hc.calls.find((c) => c[0] === "run")!.at(-1), TASK(old));
+  // startLead alone, too.
+  const alone = await exchange();
+  await leadHandoff(alone, 42, 1, "claimed");
+  const three = oneDeps(alone, {
+    swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
+  });
+  await startLead({ number: 42 }, leadSettings(alone), three.deps);
+  assertStringIncludes(
+    three.hc.calls.find((c) => c[0] === "run")!.at(-1)!,
+    GO_AHEAD(42),
+  );
+  assertEquals(three.herdr.calls[0], KEEP("t9"));
+});
+
+Deno.test("O-R6: a request not agreed or building, or not in Capture, gets the whenEmpty line with its number and nothing is done", async () => {
+  for (const status of ["draft", "discussing", "released", "withdrawn"]) {
+    const dir = await exchange();
+    const before = await head(dir);
+    const { swamp, calls } = capture([{ ...R42, status }]);
+    const answer = await handAndStartLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { swamp, hc: never, herdrApp: never }),
+    );
+    assertEquals(answer, { items: [], text: NOT_AGREED(42) }, status);
+    assertEquals(await head(dir), before, status);
+    assertEquals(await porcelain(dir), "", status);
+    assertEquals(calls.length, 1, status);
+  }
+  const dir = await exchange();
+  const missing = await handAndStartLead(
+    { number: 7 },
+    leadSettings(dir),
+    deps(dir, { swamp: capture([R42]).swamp, hc: never, herdrApp: never }),
+  );
+  assertEquals(missing, { items: [], text: NOT_AGREED(7) });
+  assertEquals(await count(dir), 1);
+});
+
+Deno.test("O-2A: a building request with no handoff is handed at its latest agreed version", async () => {
+  const dir = await exchange();
+  const one = oneDeps(dir, {
+    swamp: capture([{ ...R42, status: "building" }]).swamp,
+  });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assert(await exists(`${dir}/${SYN(42, 2)}`));
+  assertEquals(answer.items[0].terminal, "t9");
+  assertEquals(answer.items[0].name, "request-42-v2");
+});
+
+Deno.test("O-R7: a live lead the window shows is named with its tab; nothing is started and no keep", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const before = await head(dir);
+  const one = oneDeps(dir, {
+    swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
+    hc: leadHc({ get: (t) => terminalAt(t, ["claude"]) }),
+    herdr: fakeHerdr({ ls: [windowShowing("t7")] }),
+  });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(answer.items, []);
+  assertStringIncludes(answer.text, "t7");
+  assertStringIncludes(answer.text, `tab "Puddleworks / lead-t7"`);
+  assertStringIncludes(answer.text, "Nothing was started");
+  assertEquals(one.hc.calls.filter((c) => c[0] === "run"), []);
+  assertEquals(one.herdr.calls, [["ls"]]);
+  assertEquals(await head(dir), before);
+});
+
+Deno.test("O-R7: a live lead the window doesn't show (a stale tab label) is given a tab", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const live = (t: string) =>
+    ok({
+      address: t,
+      name: "factory-lead-42-old",
+      state: "live",
+      labels: { "herdr.tab": "closed-long-ago", role: "lead" },
+      foreground: { argv: ["claude"], cwd: "/builder", name: "claude", pid: 1 },
+    });
+  const one = oneDeps(dir, {
+    swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
+    hc: leadHc({ ls: [[lsEntry("t5", "factory-lead-42-old")]], get: live }),
+    herdr: fakeHerdr({ ls: [windowShowing(), windowShowing("t5")] }),
+  });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(one.herdr.calls, [["ls"], KEEP("t5"), ["ls"]]);
+  assertEquals(one.hc.calls.filter((c) => c[0] === "run"), []);
+  assertStringIncludes(answer.text, "t5");
+  assertStringIncludes(answer.text, `tab "Puddleworks / lead-t5"`);
+  assertStringIncludes(answer.text, "Nothing was started");
+});
+
+Deno.test("O-R7: a live lead with the window closed gets the hc attach line", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const one = oneDeps(dir, {
+    swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
+    hc: leadHc({ get: (t) => terminalAt(t, ["claude"]) }),
+    herdr: fakeHerdr({
+      ls: [{ code: 1, stdout: "", stderr: '{"error":"no window"}' }],
+    }),
+  });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(one.herdr.calls, [["ls"]]);
+  assertStringIncludes(answer.text, "hc attach t7");
+});
+
+Deno.test("O-steps: a claim that can't be committed leaves the hand recorded and says what failed and what is left", async () => {
+  const dir = await exchange();
+  const start = await count(dir);
+  const real = realGit(dir);
+  let commits = 0;
+  const git: Exec = (args) =>
+    args[0] === "commit" && ++commits === 2
+      ? Promise.resolve({ code: 1, stdout: "", stderr: "fatal: disk full" })
+      : real(args);
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { git, swamp: capture([R42]).swamp, hc: never, herdrApp: never }),
+  );
+  assertEquals(await count(dir), start + 1);
+  assertEquals(await porcelain(dir), "");
+  assertEquals(await exists(`${dir}/${H42}/syn-ack.md`), false);
+  const hand = await head(dir);
+  for (
+    const part of [
+      "Handed",
+      hand.slice(0, 7),
+      "Claiming",
+      "failed",
+      "disk full",
+      "claim it and start its lead",
+      AGAIN,
+    ]
+  ) {
+    assertStringIncludes(answer.text, part);
+  }
+});
+
+Deno.test("O-steps: hc run failing after the claim keeps the hand and the claim and says what is left", async () => {
+  const dir = await exchange();
+  const start = await count(dir);
+  const one = oneDeps(dir, {
+    hc: leadHc({ run: { code: 1, stdout: "", stderr: "server busy" } }),
+  });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(await count(dir), start + 2);
+  assertEquals(await exists(`${dir}/${R42_RECORD}`), false);
+  assertEquals(await porcelain(dir), "");
+  assertEquals(one.herdr.calls, []);
+  for (
+    const part of ["Handed", "Claimed", "server busy", "start its lead", AGAIN]
+  ) {
+    assertStringIncludes(answer.text, part);
+  }
+});
+
+Deno.test("O-PR5: a lead waiting at a dialog gets its tab first, and its screen is read within 3 s", async () => {
+  const dir = await exchange();
+  const log: string[] = [];
+  const lead = leadHc({
+    run: ok({
+      address: "t9",
+      name: LEAD_NAME,
+      first_message: { sent: false, reason: "t9 is blocked (permission)" },
+      state: "live",
+    }),
+    screen: "Do you trust this folder?\n ❯ Yes, I trust this folder\n",
+  });
+  const logged: Exec = (args, t) => {
+    log.push(`hc ${args[0]}`);
+    return lead.hc(args, t);
+  };
+  const herdr = fakeHerdr({ log });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, {
+      swamp: capture([R42]).swamp,
+      hc: logged,
+      herdrApp: herdr.herdrApp,
+      sleep: () => Promise.resolve(),
+    }),
+  );
+  assert(log.indexOf("herdr-app do") < log.indexOf("hc read"), log.join(","));
+  const readAt = lead.calls.findIndex((c) => c[0] === "read");
+  assertEquals(lead.timeouts[readAt], 3000);
+  assertStringIncludes(answer.text, `tab "${TAB}"`);
+  assertStringIncludes(answer.text, "dialog");
+  assertStringIncludes(answer.text, "Yes, I trust this folder");
+  assertEquals(await firstLine(dir, R42_RECORD), "terminal: t9");
+});
+
+Deno.test("O: without leadTemplate or leadCwd nothing is read, handed or started", async () => {
+  const dir = await exchange();
+  const answer = await handAndStartLead(
+    { number: 42 },
+    settings(dir),
+    deps(dir),
+  );
+  assertEquals(answer.items, []);
+  assertStringIncludes(answer.text, "leadTemplate");
+  assertStringIncludes(answer.text, "Nothing was started");
+  assertEquals(await count(dir), 1);
+});
+
+Deno.test("O: handAndStartLead writes a result its schema accepts", async () => {
+  const dir = await exchange();
+  const one = oneDeps(dir);
+  using _ = stub(behaviour, "deps", () => one.deps);
+  const method = model.methods.handAndStartLead;
+  let written: Record<string, unknown> = {};
+  await method.execute(method.arguments.parse({ number: 42 }), {
+    globalArgs: leadSettings(dir),
+    writeResource: (_s: string, n: string, d: Record<string, unknown>) => {
+      written = d;
+      return Promise.resolve({ name: n });
+    },
+  });
+  assertEquals(ResultSchema.safeParse(written).success, true);
+  assertEquals((written.args as Record<string, unknown>).number, 42);
+  assertEquals(typeof written.text, "string");
+  assertEquals(method.arguments.safeParse({ number: 0 }).success, false);
 });
