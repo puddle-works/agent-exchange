@@ -2,41 +2,59 @@
 
 A Herdr agent exchange: hand work between Capture, Factory and Herdr agents as
 handoffs committed to a Git exchange, start a factory lead on a claimed handoff,
-and run fresh Herdr reviewers or workers whose replies are recorded there.
+and, in one phrase, hand a request to factory and start a factory lead on it,
+shown in a tab of the Herdr window and told to build; and run fresh Herdr
+reviewers or workers whose replies are recorded there.
 
-Starting agents (`invokeAndParse`, `startLead`) needs Herdr: set `hcBin` to its
-`hc` CLI (herdr-core), and install the `claude-reviewer`, `claude-worker` and
-`claude-lead` role templates from
+Starting agents (`invokeAndParse`, `startLead`, `handAndStartLead`) needs Herdr:
+set `hcBin` to its `hc` CLI (herdr-core), and install the `claude-reviewer`,
+`claude-worker` and `claude-lead` role templates from
 [Nightwire](https://github.com/jpisgeek/nightwire) with
-`sh extras/deploy-templates.sh`, as its `INSTALL.md` says. Nightwire's Exchange
-panel shows the exchange.
+`sh extras/deploy-templates.sh`, as its `INSTALL.md` says. A lead's tab in the
+Herdr window comes from the Herdr app's `herdr-app` CLI, found on `PATH`.
+Nightwire's Exchange panel shows the exchange.
 
 ## For the user
 
-Three phrases, answered by recipes through puddlerouter with no model call:
+These phrases are answered by recipes through puddlerouter with no model call.
+Recipes ask for your yes before anything is written or started.
 
 - **"pick up the last thing from capture"**: the newest open handoff addressed
   to factory, now claimed: its request number, title and the outcome spec's
   path, and the handoff's name for the close step. If there is no handoff, the
   most recently agreed request you're on, handed and picked up the same way.
   With neither, the answer is "Nothing to pick up: no open handoff for factory
-  and no agreed request you're on."
-- **"hand #42 to factory"**: request #42's agreed outcome spec is exported, and
-  a handoff to factory is opened with its path. The answer gives the handoff's
-  path and names `start_building` as the next step. If #42 is not agreed, it
-  says so and opens nothing.
-- **"start a factory lead for #42"**: a factory lead is started on request #42's
-  claimed handoff, in its own Herdr terminal. The answer names the terminal, how
-  to attach to it (`hc attach <terminal>`), the handoff's `syn.md` and the lead
-  record's exchange commit. It returns as soon as the lead has started; the lead
-  goes on after the phrase's run ends. If a lead is already live on it, the
-  answer names that terminal and starts nothing. With no handoff for #42, the
-  answer is "No claimed handoff to factory for that request. Hand it to factory
-  and pick it up first."
+  and no agreed request you're on." The answer names the next step: say "start a
+  factory lead for #N".
+- **"hand #42 to factory"**, **"start a factory lead on #42"**, **"start a
+  factory lead for #42"** or **"start a factory lead looking at request 42"**
+  (each with or without "#" and "request"): one phrase that gets #42 built.
+  Request #42 (agreed, or already building) is handed to factory at its latest
+  agreed version unless it is handed, the handoff is claimed unless it is
+  claimed, and a factory lead is started on it with its own tab in the Herdr
+  window. The answer names the lead's terminal and its tab, the handoff's
+  `syn.md` and the lead record's exchange commit. It returns as soon as the lead
+  has started; the lead goes on after the phrase's run ends. If a lead is
+  already live on it, the answer names that terminal and its tab (giving it a
+  tab if the window shows none) and starts nothing. If #42 isn't agreed, the
+  answer is "Nothing was started: request #42 isn't agreed, so it can't be
+  handed to factory." If the Herdr window isn't open, the lead still starts and
+  is recorded, and the answer gives `hc attach <terminal>` instead of a tab.
 
-Starting the build stays your choice: no phrase runs `start_building`, and a
-lead started this way still asks you before each Capture step. Starting a lead
-is its own step: handing and picking up never start one.
+**Saying the phrase is your go-ahead to build.** The lead runs `start_building`
+on the request and goes straight on into the build without asking first. Its
+questions on the spec, and every approval before a merge, push, release or
+publish, still come to you in its tab. Every new handoff now carries this
+go-ahead in its `syn.md`, including one opened by `run` with a number or by
+pick-up, so a lead started on it later (by a phrase or by `/lead`) builds
+without asking. A lead started on an older handoff gets the go-ahead in its
+first task.
+
+If a step fails part way (handing, claiming or starting the lead), the steps
+done stay done and recorded, nothing later runs, and the answer says which step
+failed and what is left. Saying the same phrase again finishes it: it picks up
+from whatever state the handoff is in, and never opens a second handoff for the
+same version.
 
 ## The exchange
 
@@ -53,12 +71,13 @@ The exchange is a local Git repo (`exchangeDir`). This extension writes:
 - `workspaces/<sender>/out/<sender>/<tags>-<time>-verdict.md`: a reviewer's
   verdict, starting `verdict: PASS` or `verdict: FAIL`.
 - `workspaces/factory/out/factory/request-<N>-v<V>-lead.md`: the lead record
-  `startLead` writes, in the form `/lead` writes it. Its first line is
-  `terminal: <address>`, the Herdr terminal of the lead started on that handoff.
+  `startLead` and `handAndStartLead` write, in the form `/lead` writes it. Its
+  first line is `terminal: <address>`, the Herdr terminal of the lead started on
+  that handoff.
 
 Each record is a new file, refused if the path exists, and is committed by
 itself as soon as it is written. The one exception is a lead record whose lead
-is no longer live: `startLead` writes over it and commits it again, as a new
+is no longer live: the lead step writes over it and commits it again, as a new
 commit, and puts it back as it was if that commit fails. Records are committed
 with `git add` and `git commit -- <paths>`, so nothing else staged is swept in.
 If a commit fails, the files it wrote are unstaged and removed unless they are
@@ -78,15 +97,20 @@ Built by puddleworks-factory from the app spec `agent-exchange`. See
 Spec:
 [where it was agreed](http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e),
 version 1, hash
-`8bcb2d14c64c23c316767614411ec36ac06d301c866b3cb9e9f67a1a718dc71d`.
+`8bcb2d14c64c23c316767614411ec36ac06d301c866b3cb9e9f67a1a718dc71d`. Changed for
+later requests, each with its outcome spec and change plan in `spec/requests/`:
+the one-phrase lead is
+[request 0e468a86](http://127.0.0.1:3002/requests/0e468a86-b373-4b97-98b7-a2e4d1d754ba),
+version 2.
 
 - Extension: `@puddleworks/agent-exchange` in
   `extensions/models/agent_exchange.ts`
 - Workflows: `@puddleworks/agent-exchange` (`run` with a number),
-  `@puddleworks/agent-exchange-recipe` ("hand #N to factory"),
+  `@puddleworks/agent-exchange-recipe` ("hand #N to factory",
+  `handAndStartLead`), `@puddleworks/agent-exchange-recipe-start-lead` ("start a
+  factory lead on, for or looking at #N", `handAndStartLead`) and
   `@puddleworks/agent-exchange-recipe-pick-up` ("pick up the last thing from
-  capture") and `@puddleworks/agent-exchange-recipe-start-lead` ("start a
-  factory lead for #N"). puddlerouter reads each recipe workflow's
+  capture", `run` with 0). puddlerouter reads each recipe workflow's
   `puddlerouterRecipe` tag and runs the method itself.
 - Delivery method: `packaged_script`
 
@@ -113,11 +137,12 @@ which a desk's setup reads.
 Every method but `invokeAndParse` writes one `result` resource:
 `{args, items, text, ranAt}`, where `items` are handoffs (`to`, `from`, `name`,
 `path`, `state`, and `number`, `title`, `spec`, `commit` when known; `startLead`
-adds `terminal` and `record`) and `text` is the answer.
+and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
 
-- `run(number)`, what both recipes call. `number > 0`: hand that request to
-  factory. It reads Capture's stored requests, refuses one that is not agreed,
-  runs Capture's `export_outcome_spec`, and commits the spec and the handoff's
+- `run(number)`, what the pick-up recipe calls (with 0). `number > 0`: hand that
+  request to factory; its answer names "start a factory lead for #N" as the next
+  step. It reads Capture's stored requests, refuses one that is not agreed, runs
+  Capture's `export_outcome_spec`, and commits the spec and the handoff's
   `syn.md` together. `number == 0`: pick up the last thing. It claims the newest
   open `request-<N>-v<V>` handoff from `sender` to factory whose request is
   still agreed at that version. Handoffs of any other shape, such as a person's
@@ -151,7 +176,17 @@ adds `terminal` and `record`) and `text` is the answer.
   If that commit fails, the reply is still returned, and `commitError` says what
   went wrong, so a Capture review is not lost to an exchange hiccup.
 
-- `startLead(number)`, what "start a factory lead for #N" calls. It takes the
+- `handAndStartLead(number)`, what the hand and start-lead recipes call. It
+  reads Capture's stored requests once. A request that is not `agreed` or
+  `building`, or not in Capture, gets the whenEmpty line with its number and
+  nothing is done. Otherwise, at Capture's latest agreed version V, in order,
+  each step only if it is still needed: hand it (`run`'s hand, the spec and
+  `syn.md` in one commit), claim the handoff (`syn-ack.md`, its own commit), and
+  run `startLead`'s lead step below with the requests already read (the lead
+  record in its own commit, and the tab). A closed handoff starts nothing. It
+  needs `leadTemplate` and `leadCwd`, and refuses before reading anything
+  without them.
+- `startLead(number)`, a lead on a claimed handoff on its own. It takes the
   highest version of `workspaces/factory/in/from-<sender>/request-<N>-v<V>/`,
   whatever its state, and starts nothing, saying why, when:
   - there is none (the whenEmpty line above), it is open and not yet claimed, or
@@ -166,17 +201,27 @@ adds `terminal` and `record`) and `text` is the answer.
     is live: `hc get` shows it `live` with an agent in the foreground, not a
     bare shell (`zsh`, `bash`, `sh`, `fish`). A finished or missing terminal, or
     one back at its shell, is not live. When `hc get` fails another way, it
-    can't tell, so it starts nothing.
+    can't tell, so it starts nothing. A live lead is named with its tab, read
+    from `herdr-app ls`; one the window doesn't show is given a tab as below.
 
   Then it runs one
   `hc run --bg --json --no-parent --name factory-lead-<N>-<random> --cwd <leadCwd> --label role=lead --label handoff=request-<N>-v<V> <leadTemplate> "<task>"`,
   whose task is "You are factory. The exchange is <exchangeDir>. Your brief is
-  <syn.md>. Use factory as the project name under out/." That call has 10 s, so
-  a phrase stays inside puddlerouter's 15 s. It never waits for, ends or answers
-  the lead. It commits the lead record by itself; the new lead may write the
-  same record as it claims, so git's `index.lock` and a record the lead has
-  written but not yet committed are retried (3 times, 1 s apart), and a record
-  already committed naming this lead counts as recorded.
+  <syn.md>. Use factory as the project name under out/." followed by the owner's
+  go-ahead to build. That call has 10 s, so a phrase stays inside puddlerouter's
+  15 s. It never waits for, ends or answers the lead. It commits the lead record
+  by itself; the new lead may write the same record as it claims, so git's
+  `index.lock` and a record the lead has written but not yet committed are
+  retried (3 times, 1 s apart), and a record already committed naming this lead
+  counts as recorded.
+
+  **The tab.** Once the record is committed, the lead's terminal gets its own
+  tab: `herdr-app do terminal.keep --terminal <address> --place tab`, then
+  `herdr-app ls` to read back the tab the window shows it in ("<space> /
+  <tab>"), once more after 0.5 s if it isn't listed yet. Each herdr-app call has
+  3 s. When herdr-app fails (the window isn't open), or the window still doesn't
+  list the terminal, the lead keeps running, its record stays, and the answer
+  gives `hc attach <address>` instead of a tab.
 
   If `hc run` fails, times out or doesn't answer in JSON, the terminal is ended
   and removed by its name, and any terminal of that name still labelled for the
@@ -187,8 +232,9 @@ adds `terminal` and `record`) and `text` is the answer.
   **A lead waiting at a dialog.** When `hc` reports the first message as not
   sent (for example, Claude Code's folder-trust prompt in a folder it hasn't
   trusted yet), the lead is kept and recorded, and the answer gives hc's reason
-  and the last lines of its screen. Answer the dialog yourself at that terminal
-  (`hc attach <terminal>`): `startLead` never answers it.
+  and the last lines of its screen (read within 3 s), after the tab is given, so
+  the dialog waits in that tab. Answer it yourself at that terminal
+  (`hc attach <terminal>`): neither method answers it.
 
 ### Create the instances
 
@@ -248,7 +294,7 @@ $DENO test --allow-read --allow-write --allow-run --allow-env extensions/models/
 ```
 
 The tests run real `git` in temp repos, each with its own identity, and fake
-swamp and hc.
+swamp, hc and herdr-app.
 
 CI (`.github/workflows/ci.yml`) runs the tests and a publish dry run. The dry
 run needs two repository secrets, `SWAMP_API_KEY` and `SWAMP_SIGNIN_TOKEN`:

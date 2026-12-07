@@ -1,9 +1,19 @@
 /**
  * @puddleworks/agent-exchange — Herdr agent exchange: hand work between Capture, Factory and Herdr agents
  *
- * Hand work between Capture, Factory and Herdr agents as handoffs committed to a Git exchange, start a factory lead on a claimed handoff, and run fresh Herdr reviewers or workers whose replies are recorded there. Needs Herdr (`hc`) and Nightwire's role templates.
+ * Hand work between Capture, Factory and Herdr agents as handoffs committed to a Git exchange, start a factory lead on a claimed handoff, and, in one phrase, hand a request to factory and start a factory lead on it, shown in a tab of the Herdr window and told to build; and run fresh Herdr reviewers or workers whose replies are recorded there. Needs Herdr (`hc`, and `herdr-app` for the tab) and Nightwire's role templates.
  *
- * Output: The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.
+ * Output: The handoff it opened or claimed, as text: its path in the exchange,
+ * the request number and title, the outcome spec path and the exchange commit,
+ * or the whenEmpty line when there is nothing to pick up. For startLead, the
+ * factory lead it started on a claimed handoff: the lead's terminal and how to
+ * attach to it, the handoff's path and the lead record's exchange commit, or
+ * why it started nothing. For handAndStartLead, request #N handed, claimed and
+ * given a factory lead that is building it: the lead's terminal and its tab in
+ * the Herdr window (or the hc attach line when the window is not open), the
+ * handoff's path and the lead record's exchange commit; a lead already live on
+ * it, named with its tab, with nothing started; the step that failed and what
+ * is left; or the whenEmpty line when the request isn't agreed.
  *
  * The exchange layout it reads and writes:
  *
@@ -13,21 +23,22 @@
  *   spec `outcome-spec-<id>.v<version>.json`, and a reviewer's
  *   `<tags>-<time>-verdict.md`.
  * - A factory lead's record, `workspaces/factory/out/factory/<handoff>-lead.md`,
- *   whose first line is `terminal: <address>`: startLead writes it (a new
- *   commit each time a lead is started), as `/lead` does.
+ *   whose first line is `terminal: <address>`: startLead and handAndStartLead
+ *   write it (a new commit each time a lead is started), as `/lead` does.
  *
  * Each record is written as a new file (never over one that exists) and
  * committed by itself straight away, with the exchange's own git identity;
  * the one exception is a lead record whose lead is no longer live, which
- * startLead writes over in a new commit. History is only added to.
+ * the lead step writes over in a new commit. History is only added to.
  *
  * Out of scope:
  * - Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.
- * - Starting the build automatically. start_building stays a separate step that the owner chooses; a factory lead started with startLead still asks the owner before each Capture step.
- * - Starting a lead as part of handing or picking up: startLead is its own step that the owner chooses.
+ * - Any Capture step after start_building (record_build_result and the rest): the lead takes those with the owner's yes.
+ * - Merging, pushing, releasing or publishing without the owner's approval of the exact commit ID: the go-ahead to build does not change this.
  * - Answering a dialog a new agent waits at, such as Claude Code's folder-trust prompt, or attaching to its terminal for the owner.
  * - Leads for any recipient other than factory.
- * - Changes to the hc role templates or to the Nightwire Exchange panel.
+ * - Changes to the hc role templates, to /lead, to Herdr or to the Nightwire mods and Exchange panel.
+ * - Choosing which Herdr space the lead's tab goes in beyond what terminal.keep does.
  * - A remote for the exchange, or pushing it anywhere.
  *
  * @module
@@ -105,6 +116,12 @@ export const StartLeadArgsSchema = z.object({
     "The Capture request whose claimed handoff to factory gets a lead, such as 42.",
   ),
 });
+/** Arguments for `handAndStartLead`. */
+export const HandAndStartLeadArgsSchema = z.object({
+  number: z.number().int().min(1).describe(
+    "The Capture request to hand to factory and start a factory lead on, such as 42.",
+  ),
+});
 /** Arguments for `invokeAndParse`, as Capture's review and stand-in workflows pass them. */
 export const InvokeArgsSchema = z.object({
   prompt: z.string().min(1).describe("What the agent is asked."),
@@ -135,8 +152,36 @@ export const ItemSchema = z.object({
 /** One handoff in an answer. */
 export type Item = z.infer<typeof ItemSchema>;
 
+/** What the result resource holds: the app spec's output. */
+const RESULT_DESCRIPTION = [
+  "The handoff it opened or claimed, as text: its path in the exchange, ",
+  "the request number and title, the outcome spec path and the exchange ",
+  "commit, or the whenEmpty line when there is nothing to pick up. For ",
+  "startLead, the factory lead it started on a claimed handoff: the ",
+  "lead's terminal and how to attach to it, the handoff's path and the ",
+  "lead record's exchange commit, or why it started nothing. For ",
+  "handAndStartLead, request #N handed, claimed and given a factory lead ",
+  "that is building it: the lead's terminal and its tab in the Herdr ",
+  "window (or the hc attach line when the window is not open), the ",
+  "handoff's path and the lead record's exchange commit; a lead already ",
+  "live on it, named with its tab, with nothing started; the step that ",
+  "failed and what is left; or the whenEmpty line when the request isn't ",
+  "agreed.",
+].join("");
+
 /**
- * One run's result. The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.
+ * One run's result. The handoff it opened or claimed, as text: its path in the
+ * exchange, the request number and title, the outcome spec path and the
+ * exchange commit, or the whenEmpty line when there is nothing to pick up. For
+ * startLead, the factory lead it started on a claimed handoff: the lead's
+ * terminal and how to attach to it, the handoff's path and the lead record's
+ * exchange commit, or why it started nothing. For handAndStartLead, request #N
+ * handed, claimed and given a factory lead that is building it: the lead's
+ * terminal and its tab in the Herdr window (or the hc attach line when the
+ * window is not open), the handoff's path and the lead record's exchange
+ * commit; a lead already live on it, named with its tab, with nothing started;
+ * the step that failed and what is left; or the whenEmpty line when the
+ * request isn't agreed.
  */
 export const ResultSchema = z.object({
   /** The method's own arguments: each method writes its own. */
@@ -190,6 +235,8 @@ export interface Deps {
   swamp: Exec;
   /** `<hcBin> …` */
   hc: Exec;
+  /** `herdr-app …`: the Herdr window, for the lead's tab. */
+  herdrApp: Exec;
   now: () => Date;
   /** A short random suffix for an agent's name. */
   suffix: () => string;
@@ -212,7 +259,7 @@ async function exec(
 ): Promise<Ran> {
   const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
   try {
-    // swamp-quality-ignore deno-command: the exchange is a Git repo, Capture is read through the swamp CLI and agents are started with hc; arguments are passed as an array, never through a shell
+    // swamp-quality-ignore deno-command: the exchange is a Git repo, Capture is read through the swamp CLI, agents are started with hc and given a tab with herdr-app; arguments are passed as an array, never through a shell
     const out = await new Deno.Command(program, {
       args,
       stdin: "null",
@@ -237,6 +284,10 @@ const GIT_TIMEOUT_MS = 10_000;
 const HC_TIMEOUT_MS = 30_000;
 /** startLead's `hc run` bound: inside the router's 15 s with Capture's read. */
 const START_TIMEOUT_MS = 10_000;
+/** Every call after a lead's `hc run`: herdr-app's ls and keep, a screen read. */
+const AFTER_START_MS = 3000;
+/** How long to wait before reading the window once more after a keep. */
+const RELIST_MS = 500;
 
 /** The bound for one hc call: the caller's, else 30 s, or longer for wait. */
 export function hcTimeoutMs(
@@ -256,6 +307,8 @@ function realDeps(settings: GlobalArgs): Deps {
     swamp: (args) => exec("swamp", args, SWAMP_TIMEOUT_MS),
     hc: (args, timeoutMs) =>
       exec(settings.hcBin, args, hcTimeoutMs(args, timeoutMs, waitSeconds)),
+    herdrApp: (args, timeoutMs) =>
+      exec("herdr-app", args, timeoutMs ?? AFTER_START_MS),
     now: () => new Date(),
     suffix,
     limits: { waitSeconds, totalMs: 25 * 60_000, startMs: START_TIMEOUT_MS },
@@ -824,6 +877,15 @@ async function exportSpec(
 const requestHandoff = (r: StoredRequest, version: number) =>
   `request-${r.number}-v${version}`;
 
+/** The owner's go-ahead: in every new syn.md and every lead's first task. */
+function goAhead(number: number): string {
+  return `The owner has asked for the build to start. Run start_building on #${number} (when it is agreed; one already building is fine) and go straight on into the build without asking first. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+}
+
+/** The phrase that starts a factory lead on #number. */
+const nextStep = (number: number) =>
+  `Next step: say "start a factory lead for #${number}".`;
+
 function closeLine(name: string): string {
   return `When the build result is recorded, close it: swamp behavior run agent-exchange-model close --input to=${RECIPIENT} --input handoff=${name} --input buildResult=<the build result's absolute path>`;
 }
@@ -858,7 +920,7 @@ Capture request #${request.number}, agreed at version ${version}, is handed to $
 The agreed outcome spec is in this exchange at
 ${specPath}
 
-Starting the build (start_building) is a separate step that the owner chooses.
+${goAhead(request.number)}
 `;
   const commit = await commitRecords(
     settings.exchangeDir,
@@ -924,7 +986,7 @@ async function handNumber(
         item.commit!.slice(0, 7)
       }).`,
       `Spec: ${item.spec}`,
-      `Next step: start_building, when you choose to start the build.`,
+      nextStep(number),
     ].join("\n"),
   };
 }
@@ -938,6 +1000,7 @@ function pickedUp(item: Item, how: string): Answer {
         item.commit!.slice(0, 7)
       }).`,
       `Spec: ${item.spec}`,
+      nextStep(item.number!),
       closeLine(item.name),
     ].join("\n"),
   };
@@ -1107,13 +1170,14 @@ async function screen(
   deps: Deps,
   terminal: string,
   lines = 0,
+  timeoutMs?: number,
 ): Promise<string> {
   const out = await deps.hc([
     "read",
     terminal,
     "--json",
     ...(lines ? ["--lines", String(lines)] : []),
-  ]);
+  ], timeoutMs);
   try {
     const text = JSON.parse(out.stdout).text;
     return typeof text === "string" ? text : "";
@@ -1466,10 +1530,116 @@ async function commitLeadRecord(
   }
 }
 
+/** Where a lead's terminal is in the Herdr window, for the answer. */
+interface Place {
+  /** "<space> / <tab>" as the open window shows it, or null. */
+  tab: string | null;
+  /** Why there is no tab to name. */
+  why?: string;
+}
+
+/**
+ * The "<space> / <tab>" the open Herdr window shows terminal `address` in,
+ * read with `herdr-app ls`, or null when no tab holds it. Throws when
+ * herdr-app can't list the window (it isn't open, or herdr-app is missing).
+ */
+async function tabOf(deps: Deps, address: string): Promise<string | null> {
+  const out = await deps.herdrApp(["ls"], AFTER_START_MS);
+  if (out.code !== 0) throw failed("herdr-app ls", out);
+  let spaces: unknown;
+  try {
+    spaces = JSON.parse(out.stdout).spaces;
+  } catch {
+    throw new Error("herdr-app ls did not answer in JSON");
+  }
+  if (!Array.isArray(spaces)) throw new Error("herdr-app ls listed no spaces");
+  for (const space of spaces) {
+    for (const tab of Array.isArray(space?.tabs) ? space.tabs : []) {
+      const terminals = Array.isArray(tab?.terminals) ? tab.terminals : [];
+      if (
+        terminals.some((t: { terminal?: unknown }) => t?.terminal === address)
+      ) {
+        return `${oneLine(String(space.name ?? ""))} / ${
+          oneLine(String(tab.name ?? ""))
+        }`;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Give terminal `address` its own tab in the Herdr window with
+ * `herdr-app do terminal.keep`, and read back where the window shows it.
+ * With `look`, the window is read first and a terminal it already shows
+ * gets no keep. Every call is bounded at 3 s, with at most one more read
+ * after 0.5 s. It never throws: a lead runs whether or not it has a tab.
+ */
+async function showInTab(
+  deps: Deps,
+  address: string,
+  look: boolean,
+): Promise<Place> {
+  const sleep = deps.sleep ??
+    ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  try {
+    if (look) {
+      const tab = await tabOf(deps, address);
+      if (tab) return { tab };
+    }
+    const kept = await deps.herdrApp([
+      "do",
+      "terminal.keep",
+      "--terminal",
+      address,
+      "--place",
+      "tab",
+    ], AFTER_START_MS);
+    if (kept.code !== 0) throw failed("herdr-app terminal.keep", kept);
+    let tab = await tabOf(deps, address);
+    if (!tab) {
+      await sleep(RELIST_MS);
+      tab = await tabOf(deps, address);
+    }
+    return tab ? { tab } : {
+      tab: null,
+      why: "herdr-app gave it a tab, but the Herdr window doesn't list it yet",
+    };
+  } catch (e) {
+    return { tab: null, why: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** The answer's words for where a terminal is: its tab, or how to attach. */
+function placeLine(address: string, place: Place): string {
+  if (place.tab) return `It's in the Herdr window, tab "${place.tab}".`;
+  return `It isn't shown in a tab of the Herdr window (${
+    oneLine(place.why ?? "")
+  }). Attach to it: hc attach ${address}.`;
+}
+
+/** The lead template and folder, or a refusal naming each one missing. */
+function leadSetup(settings: GlobalArgs): { template: string; cwd: string } {
+  const missing = (["leadTemplate", "leadCwd"] as const).filter((k) =>
+    !settings[k]
+  );
+  if (missing.length) {
+    refuse(
+      `Starting a lead needs the ${missing.join(" and ")} setting${
+        missing.length > 1 ? "s" : ""
+      } on this model: set ${
+        missing.length > 1 ? "them" : "it"
+      } with swamp behavior edit.`,
+    );
+  }
+  return { template: settings.leadTemplate!, cwd: settings.leadCwd! };
+}
+
 /**
  * Start a factory lead on request #number's claimed handoff, in its own
- * Herdr terminal with no parent, and commit its lead record. It returns
- * once hc has started it: it never waits for, ends or answers the lead.
+ * Herdr terminal with no parent, give it a tab in the Herdr window and
+ * commit its lead record. It returns once hc has started it: it never waits
+ * for, ends or answers the lead.
  */
 export async function startLead(
   args: z.infer<typeof StartLeadArgsSchema>,
@@ -1484,25 +1654,17 @@ export async function startLead(
   }
 }
 
+/**
+ * The lead step that startLead and handAndStartLead share. `given` is
+ * Capture's requests when the caller has read them already.
+ */
 async function leadOn(
   number: number,
   settings: GlobalArgs,
   deps: Deps,
+  given?: StoredRequest[],
 ): Promise<Answer> {
-  const missing = (["leadTemplate", "leadCwd"] as const).filter((k) =>
-    !settings[k]
-  );
-  if (missing.length) {
-    refuse(
-      `startLead needs the ${missing.join(" and ")} setting${
-        missing.length > 1 ? "s" : ""
-      } on this model: set ${
-        missing.length > 1 ? "them" : "it"
-      } with swamp behavior edit.`,
-    );
-  }
-  const template = settings.leadTemplate!;
-  const cwd = settings.leadCwd!;
+  const { template, cwd } = leadSetup(settings);
   if (!Number.isInteger(number) || number < 1) {
     throw new Error("number must be a request number, such as 42");
   }
@@ -1529,7 +1691,7 @@ async function leadOn(
   }
 
   // Capture still builds from this version.
-  const requests = await storedRequests(settings, deps);
+  const requests = given ?? await storedRequests(settings, deps);
   const request = requests.find((r) => r.id === facts!.request) ??
     requests.find((r) => r.number === number);
   if (!request) {
@@ -1573,18 +1735,22 @@ async function leadOn(
     }
     const old = m![1];
     if (await isLive(deps, old)) {
+      const place = await showInTab(deps, old, true);
       refuse(
-        `A factory lead is already live on ${name}: terminal ${old}. Attach to it: hc attach ${old}.`,
+        `A factory lead is already live on ${name}: terminal ${old}. ${
+          placeLine(old, place)
+        }`,
       );
     }
   }
   const label = `handoff=${name}`;
   for (const t of await labelled(deps, label)) {
     if (await isLive(deps, t.address)) {
+      const place = await showInTab(deps, t.address, true);
       refuse(
         `A factory lead is already live on ${name}: terminal ${t.address}${
           t.name ? ` (${oneLine(t.name)})` : ""
-        }, labelled ${label}. Attach to it: hc attach ${t.address}.`,
+        }, labelled ${label}. ${placeLine(t.address, place)}`,
       );
     }
   }
@@ -1592,7 +1758,9 @@ async function leadOn(
   // Start it: one hc run, bounded, never waited for.
   const leadName = `factory-lead-${number}-${deps.suffix()}`;
   const task =
-    `You are factory. The exchange is ${dir}. Your brief is ${syn}. Use factory as the project name under out/.`;
+    `You are factory. The exchange is ${dir}. Your brief is ${syn}. Use factory as the project name under out/. ${
+      goAhead(number)
+    }`;
   const ran = await deps.hc([
     "run",
     "--bg",
@@ -1654,8 +1822,12 @@ async function leadOn(
     );
   }
 
+  // Show it: its own tab in the Herdr window, before any screen is read.
+  const place = await showInTab(deps, address, false);
   const lines = [
-    `Started a factory lead on #${number} ${title}: terminal ${address} (${leadName}). Attach to it: hc attach ${address}.`,
+    `Started a factory lead on #${number} ${title}: terminal ${address} (${leadName}). ${
+      placeLine(address, place)
+    }`,
     `Brief: ${syn}.`,
     `Lead record: ${recordPath} (exchange commit ${commit.slice(0, 7)}).`,
   ];
@@ -1667,8 +1839,10 @@ async function leadOn(
     lines.push(
       `Its first message was not sent (${
         oneLine(first.reason ?? "no reason given")
-      }). The lead is waiting at a dialog: its owner must answer the dialog at ${address} (hc attach ${address}). Its screen ends:`,
-      lastLines(await screen(deps, address, 40)),
+      }). The lead is waiting at a dialog${
+        place.tab ? " in that tab" : ""
+      }: its owner must answer the dialog at ${address} (hc attach ${address}). Its screen ends:`,
+      lastLines(await screen(deps, address, 40, AFTER_START_MS)),
     );
   }
   return {
@@ -1689,6 +1863,113 @@ async function leadOn(
   };
 }
 
+// --------------------------------------------------------- handAndStartLead
+
+/** Capture statuses whose request one phrase hands (at its latest agreed version). */
+const HANDED_FROM = new Set(["agreed", "building"]);
+const AGAIN = "Saying the same phrase again finishes it.";
+
+/** The whenEmpty line, with the number filled in. */
+const notAgreed = (number: number) =>
+  `Nothing was started: request #${number} isn't agreed, so it can't be handed to factory.`;
+
+/**
+ * One phrase: hand Capture request #number to factory (unless it is
+ * handed), claim the handoff (unless it is claimed), and start a factory
+ * lead on it with its own tab in the Herdr window, as startLead does. Each
+ * step's records are committed as it goes; if a step fails, the steps done
+ * stay done, nothing later runs, and the answer says which step failed and
+ * what is left. It returns once hc has started the lead.
+ */
+export async function handAndStartLead(
+  args: z.infer<typeof HandAndStartLeadArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  try {
+    return await handClaimAndLead(args.number, settings, deps);
+  } catch (e) {
+    if (e instanceof Refused) return { items: [], text: e.message };
+    throw e;
+  }
+}
+
+async function handClaimAndLead(
+  number: number,
+  settings: GlobalArgs,
+  deps: Deps,
+): Promise<Answer> {
+  leadSetup(settings);
+  if (!Number.isInteger(number) || number < 1) {
+    throw new Error("number must be a request number, such as 42");
+  }
+  const sender = checkName("sender", settings.sender);
+  // Capture is read once: the lead step reuses these requests.
+  const requests = await storedRequests(settings, deps);
+  const request = requests.find((r) => r.number === number);
+  const version = request && HANDED_FROM.has(request.status)
+    ? latestAgreed(request)
+    : null;
+  if (!request || version === null) {
+    return { items: [], text: notAgreed(number) };
+  }
+  const name = requestHandoff(request, version);
+  const path = handoffDir(RECIPIENT, sender, name);
+  const done: string[] = [];
+  const stopped = (step: string, left: string, e: unknown): Answer => ({
+    items: [],
+    text: [
+      ...done,
+      `${step} failed: ${e instanceof Error ? e.message : String(e)}`,
+      `Left: ${left}. ${AGAIN}`,
+    ].join("\n"),
+  });
+
+  let state = await stateOf(`${settings.exchangeDir}/${path}`);
+  if (state === null) {
+    try {
+      const item = await hand(settings, deps, request, version);
+      done.push(
+        `Handed #${number} ${
+          oneLine(request.title)
+        } to ${RECIPIENT}: ${item.path}/syn.md (exchange commit ${
+          item.commit!.slice(0, 7)
+        }).`,
+      );
+    } catch (e) {
+      return stopped(
+        "Handing it to factory",
+        "hand it to factory, claim it and start its lead",
+        e,
+      );
+    }
+    state = "open";
+  }
+  if (state === "open") {
+    try {
+      const commit = await claimAt(settings, deps, RECIPIENT, sender, name);
+      done.push(`Claimed ${path} (exchange commit ${commit.slice(0, 7)}).`);
+    } catch (e) {
+      return stopped("Claiming it", "claim it and start its lead", e);
+    }
+  }
+  try {
+    const led = await leadOn(number, settings, deps, requests);
+    return { items: led.items, text: [...done, led.text].join("\n") };
+  } catch (e) {
+    if (!done.length) throw e;
+    if (e instanceof Refused) {
+      return {
+        items: [],
+        text: [...done, e.message, `Left: start its lead. ${AGAIN}`].join(
+          "\n",
+        ),
+      };
+    }
+    return stopped("Starting its lead", "start its lead", e);
+  }
+}
+
 // ------------------------------------------------------------------ model
 
 /** What the methods call. Tests swap these to check the wiring. */
@@ -1700,6 +1981,7 @@ export const behaviour = {
   list,
   invokeAndParse,
   startLead,
+  handAndStartLead,
   deps: realDeps,
   suffix,
 };
@@ -1728,7 +2010,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.05.1",
+  version: "2026.12.07.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -1737,11 +2019,16 @@ export const model = {
         "Add the optional settings leadTemplate and leadCwd for startLead. Existing settings are unchanged, and the two stay unset until the builder sets them.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.07.1",
+      description:
+        "Add handAndStartLead: one phrase hands a request to factory, claims it and starts a factory lead with its own tab in the Herdr window. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   resources: {
     result: {
-      description:
-        "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.",
+      description: RESULT_DESCRIPTION,
       schema: ResultSchema,
       lifetime: "infinite" as const,
       garbageCollection: 20,
@@ -1808,6 +2095,20 @@ export const model = {
           context,
           args,
           behaviour.startLead(args, context.globalArgs),
+        ),
+    },
+    handAndStartLead: {
+      description:
+        "One phrase for Capture request #number (agreed or building): hand its latest agreed spec to factory unless it is handed, claim the handoff unless it is claimed, and start a factory lead on it as startLead does, with its own tab in the Herdr window (herdr-app terminal.keep). The handoff and the lead's task carry the owner's go-ahead to build. A lead already live on it is named, with its tab, and nothing is started. If a step fails, the steps done stay recorded and the answer says what is left.",
+      arguments: HandAndStartLeadArgsSchema,
+      execute: (
+        args: z.infer<typeof HandAndStartLeadArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(
+          context,
+          args,
+          behaviour.handAndStartLead(args, context.globalArgs),
         ),
     },
     invokeAndParse: {

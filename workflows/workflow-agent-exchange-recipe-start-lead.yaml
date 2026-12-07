@@ -1,23 +1,23 @@
 id: 7d9fa8e5-5898-4cda-bd92-e6e85b5e389f
 name: "@puddleworks/agent-exchange-recipe-start-lead"
 description: >-
-  Start a factory lead on Capture request #N's claimed handoff: a Herdr
-  terminal from the lead template in the builder's folder, with no parent, and
-  its lead record committed to the exchange. The puddlerouterRecipe tag is the
-  recipe puddlerouter reads: the phrasing it matches (a regex that must match
-  the whole turn), the data to show and how. It calls the same method as this
-  workflow's one step.
+  One phrase for Capture request #N: hand its agreed spec to factory unless it
+  is handed, claim the handoff unless it is claimed, and start a factory lead
+  on it, with its own tab in the Herdr window and the owner's go-ahead to
+  build. The puddlerouterRecipe tag is the recipe puddlerouter reads: the
+  phrasing it matches (a regex that must match the whole turn), the data to
+  show and how. It calls the same method as this workflow's one step.
 version: 1
 tags:
   maxReruns: "3"
   maxWallClock: "2m"
-  puddlerouterRecipe: '{"id":"agent-exchange-start-lead","extension":"@puddleworks/agent-exchange","pattern":"^start a factory lead for #?([1-9][0-9]*)(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","empty":"No claimed handoff to factory for that request. Hand it to factory and pick it up first.","source":{"url":"http://127.0.0.1:3002/requests/e2d6574b-9005-4253-874e-33c44647f0e5","version":1}}'
+  puddlerouterRecipe: '{"id":"agent-exchange-start-lead","extension":"@puddleworks/agent-exchange","pattern":"^start a factory lead (?:on|for|looking at) (?:request )?#?([1-9][0-9]*)(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","empty":"Nothing was started: request #N isn''t agreed, so it can''t be handed to factory.","source":{"url":"http://127.0.0.1:3002/requests/0e468a86-b373-4b97-98b7-a2e4d1d754ba","version":2}}'
 inputs:
   type: object
   properties:
     number:
       type: integer
-      description: "The Capture request whose claimed handoff gets a factory lead, such as 42."
+      description: "The Capture request to hand to factory and start a factory lead on, such as 42."
   required:
     - number
 jobs:
@@ -27,6 +27,6 @@ jobs:
         task:
           type: model_method
           modelIdOrName: agent-exchange-model
-          methodName: startLead
+          methodName: handAndStartLead
           inputs:
             number: ${{ inputs.number }}
