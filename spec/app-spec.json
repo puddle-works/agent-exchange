@@ -4,7 +4,7 @@
   "name": "agent-exchange",
   "title": "Hand work between Capture, Factory and herdr agents through the agent exchange",
   "specification": {
-    "purpose": "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, start a factory lead on a claimed handoff, and run fresh herdr reviewers or workers whose replies are recorded there.",
+    "purpose": "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, start a factory lead on a claimed handoff, and, in one phrase, hand a request to factory and start a factory lead on it, shown in a tab of the Herdr window and told to build; and run fresh herdr reviewers or workers whose replies are recorded there.",
     "inputs": [
       {
         "name": "number",
@@ -14,14 +14,15 @@
         "default": 0
       }
     ],
-    "output": "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing.",
+    "output": "The handoff it opened or claimed, as text: its path in the exchange, the request number and title, the outcome spec path and the exchange commit, or the whenEmpty line when there is nothing to pick up. For startLead, the factory lead it started on a claimed handoff: the lead's terminal and how to attach to it, the handoff's path and the lead record's exchange commit, or why it started nothing. For handAndStartLead, request #N handed, claimed and given a factory lead that is building it: the lead's terminal and its tab in the Herdr window (or the hc attach line when the window is not open), the handoff's path and the lead record's exchange commit; a lead already live on it, named with its tab, with nothing started; the step that failed and what is left; or the whenEmpty line when the request isn't agreed.",
     "outOfScope": [
       "Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.",
-      "Starting the build automatically. start_building stays a separate step that the owner chooses; a factory lead started with startLead still asks the owner before each Capture step.",
-      "Starting a lead as part of handing or picking up: startLead is its own step that the owner chooses.",
+      "Any Capture step after start_building (record_build_result and the rest): the lead takes those with the owner's yes.",
+      "Merging, pushing, releasing or publishing without the owner's approval of the exact commit ID: the go-ahead to build does not change this.",
       "Answering a dialog a new agent waits at, such as Claude Code's folder-trust prompt, or attaching to its terminal for the owner.",
       "Leads for any recipient other than factory.",
-      "Changes to the hc role templates or to the Nightwire Exchange panel.",
+      "Changes to the hc role templates, to /lead, to Herdr or to the Nightwire mods and Exchange panel.",
+      "Choosing which Herdr space the lead's tab goes in beyond what terminal.keep does.",
       "A remote for the exchange, or pushing it anywhere."
     ],
     "settings": [
