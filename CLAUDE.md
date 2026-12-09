@@ -161,3 +161,5 @@ handoff to factory for that request. Hand it to factory and pick it up
 first.").
 
 <!-- END puddleworks-factory app section -->
+
+File bugs and follow-ups as GitHub issues in this repo; don't run bd.
