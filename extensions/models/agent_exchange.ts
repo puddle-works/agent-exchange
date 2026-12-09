@@ -1736,13 +1736,19 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.05.1",
+  version: "2026.12.09.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
       toVersion: "2026.12.05.1",
       description:
         "Add the optional settings leadTemplate and leadCwd for startLead. Existing settings are unchanged, and the two stay unset until the builder sets them.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.09.1",
+      description:
+        "invokeAndParse takes an optional wallTimeoutMs and ends the agent when it runs out. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
