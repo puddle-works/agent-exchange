@@ -38,6 +38,12 @@ Starting the build stays your choice: no phrase runs `start_building`, and a
 lead started this way still asks you before each Capture step. Starting a lead
 is its own step: handing and picking up never start one.
 
+**The Capture commands a factory build needs**, from getting the agreed spec to
+recording the build result and the router test, are on
+[Capture steps for a factory build](docs/capture-steps.md). They work with or
+without the exchange: a team that installs only Capture and a factory follows
+that page.
+
 ## The exchange
 
 The exchange is a local Git repo (`exchangeDir`). This extension writes:
