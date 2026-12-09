@@ -1036,6 +1036,27 @@ Deno.test("R4: a timeout fails and the agent is still ended", async () => {
   assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
 });
 
+Deno.test("R4: a turn given wallTimeoutMs is stopped then, well before the agent's own bound", async () => {
+  const dir = await exchange();
+  const { hc, calls } = fakeHc({ waits: [CHECK_IN], screen: "still working" });
+  const started = Date.now();
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {}, wallTimeoutMs: 300 },
+        settings(dir),
+        { ...deps(dir, { hc }), limits: { waitSeconds: 60, totalMs: 5000 } },
+      ),
+    Error,
+    "no reply in time",
+  );
+  assert(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  // No single wait may run past the turn's end.
+  const wait = calls.find((c) => c[0] === "wait")!;
+  assertEquals(wait[wait.indexOf("--timeout") + 1], "1");
+  assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
+});
+
 Deno.test("R4: a first message that was not sent fails, naming the dialog", async () => {
   const dir = await exchange();
   const { hc, calls } = fakeHc({
@@ -1096,10 +1117,15 @@ Deno.test("R5: invokeAndParse takes what the Capture workflows pass and writes p
       {
         prompt: "Your turn",
         tags: { "capture-request": "id-1", "capture-stand-in": "builder" },
+        wallTimeoutMs: 1_500_000,
       },
     ]
   ) {
     const args = method.arguments.parse(input);
+    assertEquals(
+      args.wallTimeoutMs,
+      "wallTimeoutMs" in input ? input.wallTimeoutMs : undefined,
+    );
     const writes: Array<{ spec: string; data: Record<string, unknown> }> = [];
     const out = await method.execute(args, {
       globalArgs: settings(dir),
