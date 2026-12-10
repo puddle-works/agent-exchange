@@ -2203,7 +2203,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.05.1");
+  assertEquals(model.version, "2026.12.09.1");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -2245,7 +2245,10 @@ Deno.test("a desk on the published version upgrades to 2026.12.05.1 with its set
       ) => Record<string, unknown>;
     }[];
   }).upgrades ?? [];
-  assertEquals(upgrades.map((u) => u.toVersion), [model.version]);
+  assertEquals(upgrades.map((u) => u.toVersion), [
+    "2026.12.05.1",
+    model.version,
+  ]);
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -2264,4 +2267,29 @@ Deno.test("a desk on the published version upgrades to 2026.12.05.1 with its set
   assertEquals(GlobalArgsSchema.safeParse(upgraded).success, true);
   assertStringIncludes(upgrades[0].description, "leadTemplate");
   assertStringIncludes(upgrades[0].description, "leadCwd");
+});
+
+Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unchanged", () => {
+  const upgrades = (model as {
+    upgrades: {
+      toVersion: string;
+      upgradeAttributes: (
+        old: Record<string, unknown>,
+      ) => Record<string, unknown>;
+    }[];
+  }).upgrades;
+  const last = upgrades[upgrades.length - 1];
+  assertEquals(last.toVersion, "2026.12.09.1");
+  const old = {
+    exchangeDir: "/srv/exchange",
+    captureRepoDir: "/srv/desk",
+    captureAs: "owner@example.com",
+    sender: "capture",
+    hcBin: "hc",
+    agentTemplate: "claude-reviewer",
+    agentCwd: "/srv/desk",
+    leadTemplate: "claude-lead",
+    leadCwd: "/srv/builder",
+  };
+  assertEquals(last.upgradeAttributes({ ...old }), old);
 });
