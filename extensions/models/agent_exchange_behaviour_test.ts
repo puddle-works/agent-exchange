@@ -1002,6 +1002,21 @@ Deno.test("R4: no reply file but JSON in the history is parsed from there", asyn
   assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
 });
 
+Deno.test("R4: a stopped agent cannot return JSON echoed from the prompt", async () => {
+  const dir = await exchange();
+  const { hc } = fakeHc({ screen: 'prompt: {"verdict":"ready"}' });
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: 'example: { "verdict": "ready" }', tags: {} },
+        settings(dir),
+        deps(dir, { hc }),
+      ),
+    Error,
+    "no reply",
+  );
+});
+
 Deno.test("R4: bad JSON fails and the agent is still ended", async () => {
   const dir = await exchange();
   const { hc, calls } = fakeHc({
@@ -1093,6 +1108,44 @@ Deno.test("R4: an agent blocked at a prompt fails as waiting at a prompt", async
     "waiting at a prompt",
   );
   assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
+});
+
+Deno.test("R4: agent errors report the screen instead of treating echoed prompt JSON as a reply", async () => {
+  const dir = await exchange();
+  const { hc, calls } = fakeHc({
+    waits: [{ ...DONE, status: "error" }],
+    screen: '{"verdict":"ready"}\nUsage limit reached; resets at 5pm',
+  });
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: '{"verdict":"ready"}', tags: {} },
+        settings(dir),
+        deps(dir, { hc }),
+      ),
+    Error,
+    "Usage limit reached",
+  );
+  assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
+  assertEquals(await count(dir), 1);
+});
+
+Deno.test("R4: timeout does not accept echoed prompt JSON as a reply", async () => {
+  const dir = await exchange();
+  const { hc } = fakeHc({ waits: [CHECK_IN], screen: '{"verdict":"ready"}' });
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: '{"verdict":"ready"}', tags: {} },
+        settings(dir),
+        {
+          ...deps(dir, { hc }),
+          limits: { waitSeconds: 1, totalMs: 30 },
+        },
+      ),
+    Error,
+    "no reply in time",
+  );
 });
 
 // ---------------------------------------------------------------- R5
@@ -2203,7 +2256,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.09.1");
+  assertEquals(model.version, "2026.12.18.1");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -2247,6 +2300,7 @@ Deno.test("a desk on the published version upgrades to 2026.12.05.1 with its set
   }).upgrades ?? [];
   assertEquals(upgrades.map((u) => u.toVersion), [
     "2026.12.05.1",
+    "2026.12.09.1",
     model.version,
   ]);
   const old = {
@@ -2278,7 +2332,7 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
       ) => Record<string, unknown>;
     }[];
   }).upgrades;
-  const last = upgrades[upgrades.length - 1];
+  const last = upgrades[1];
   assertEquals(last.toVersion, "2026.12.09.1");
   const old = {
     exchangeDir: "/srv/exchange",
@@ -2292,4 +2346,6 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
     leadCwd: "/srv/builder",
   };
   assertEquals(last.upgradeAttributes({ ...old }), old);
+  assertEquals(upgrades[2].toVersion, "2026.12.18.1");
+  assertEquals(upgrades[2].upgradeAttributes({ ...old }), old);
 });
