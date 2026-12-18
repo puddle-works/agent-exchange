@@ -1024,6 +1024,21 @@ Deno.test("R4: no reply file but JSON in the history is parsed from there", asyn
   assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
 });
 
+Deno.test("R4: a stopped agent cannot return JSON echoed from the prompt", async () => {
+  const dir = await exchange();
+  const { hc } = fakeHc({ screen: 'prompt: {"verdict":"ready"}' });
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: 'example: { "verdict": "ready" }', tags: {} },
+        settings(dir),
+        deps(dir, { hc }),
+      ),
+    Error,
+    "no reply",
+  );
+});
+
 Deno.test("R4: bad JSON fails and the agent is still ended", async () => {
   const dir = await exchange();
   const { hc, calls } = fakeHc({
@@ -1055,6 +1070,27 @@ Deno.test("R4: a timeout fails and the agent is still ended", async () => {
     Error,
     "no reply",
   );
+  assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
+});
+
+Deno.test("R4: a turn given wallTimeoutMs is stopped then, well before the agent's own bound", async () => {
+  const dir = await exchange();
+  const { hc, calls } = fakeHc({ waits: [CHECK_IN], screen: "still working" });
+  const started = Date.now();
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {}, wallTimeoutMs: 300 },
+        settings(dir),
+        { ...deps(dir, { hc }), limits: { waitSeconds: 60, totalMs: 5000 } },
+      ),
+    Error,
+    "no reply in time",
+  );
+  assert(Date.now() - started < 2000, `took ${Date.now() - started} ms`);
+  // No single wait may run past the turn's end.
+  const wait = calls.find((c) => c[0] === "wait")!;
+  assertEquals(wait[wait.indexOf("--timeout") + 1], "1");
   assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
 });
 
@@ -1096,6 +1132,44 @@ Deno.test("R4: an agent blocked at a prompt fails as waiting at a prompt", async
   assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
 });
 
+Deno.test("R4: agent errors report the screen instead of treating echoed prompt JSON as a reply", async () => {
+  const dir = await exchange();
+  const { hc, calls } = fakeHc({
+    waits: [{ ...DONE, status: "error" }],
+    screen: '{"verdict":"ready"}\nUsage limit reached; resets at 5pm',
+  });
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: '{"verdict":"ready"}', tags: {} },
+        settings(dir),
+        deps(dir, { hc }),
+      ),
+    Error,
+    "Usage limit reached",
+  );
+  assertEquals(verbs(calls).slice(-2), ["kill", "rm"]);
+  assertEquals(await count(dir), 1);
+});
+
+Deno.test("R4: timeout does not accept echoed prompt JSON as a reply", async () => {
+  const dir = await exchange();
+  const { hc } = fakeHc({ waits: [CHECK_IN], screen: '{"verdict":"ready"}' });
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: '{"verdict":"ready"}', tags: {} },
+        settings(dir),
+        {
+          ...deps(dir, { hc }),
+          limits: { waitSeconds: 1, totalMs: 30 },
+        },
+      ),
+    Error,
+    "no reply in time",
+  );
+});
+
 // ---------------------------------------------------------------- R5
 
 const SPEC_URL =
@@ -1126,10 +1200,15 @@ Deno.test("R5: invokeAndParse takes what the Capture workflows pass and writes p
       {
         prompt: "Your turn",
         tags: { "capture-request": "id-1", "capture-stand-in": "builder" },
+        wallTimeoutMs: 1_500_000,
       },
     ]
   ) {
     const args = method.arguments.parse(input);
+    assertEquals(
+      args.wallTimeoutMs,
+      "wallTimeoutMs" in input ? input.wallTimeoutMs : undefined,
+    );
     const writes: Array<{ spec: string; data: Record<string, unknown> }> = [];
     const out = await method.execute(args, {
       globalArgs: settings(dir),
@@ -2212,7 +2291,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.07.1");
+  assertEquals(model.version, "2026.12.18.2");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -2244,7 +2323,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.07.1 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.18.2 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -2256,9 +2335,12 @@ Deno.test("a desk on a published version upgrades to 2026.12.07.1 with its setti
   }).upgrades ?? [];
   assertEquals(upgrades.map((u) => u.toVersion), [
     "2026.12.05.1",
+    "2026.12.07.1",
+    "2026.12.09.1",
+    "2026.12.18.1",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.07.1");
+  assertEquals(model.version, "2026.12.18.2");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -2904,4 +2986,34 @@ Deno.test("O: handAndStartLead writes a result its schema accepts", async () => 
   assertEquals((written.args as Record<string, unknown>).number, 42);
   assertEquals(typeof written.text, "string");
   assertEquals(method.arguments.safeParse({ number: 0 }).success, false);
+});
+
+Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unchanged", () => {
+  const upgrades = (model as {
+    upgrades: {
+      toVersion: string;
+      upgradeAttributes: (
+        old: Record<string, unknown>,
+      ) => Record<string, unknown>;
+    }[];
+  }).upgrades;
+  const last = upgrades[2];
+  assertEquals(last.toVersion, "2026.12.09.1");
+  const old = {
+    exchangeDir: "/srv/exchange",
+    captureRepoDir: "/srv/desk",
+    captureAs: "owner@example.com",
+    sender: "capture",
+    hcBin: "hc",
+    agentTemplate: "claude-reviewer",
+    agentCwd: "/srv/desk",
+    leadTemplate: "claude-lead",
+    leadCwd: "/srv/builder",
+  };
+  assertEquals(last.upgradeAttributes({ ...old }), old);
+  assertEquals(upgrades[3].toVersion, "2026.12.18.1");
+  assertEquals(upgrades[3].upgradeAttributes({ ...old }), old);
+  // 2026.12.18.2 brings handAndStartLead back to a desk on 2026.12.18.1.
+  assertEquals(upgrades[4].toVersion, "2026.12.18.2");
+  assertEquals(upgrades[4].upgradeAttributes({ ...old }), old);
 });

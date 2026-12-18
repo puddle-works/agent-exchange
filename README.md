@@ -56,6 +56,12 @@ failed and what is left. Saying the same phrase again finishes it: it picks up
 from whatever state the handoff is in, and never opens a second handoff for the
 same version.
 
+**The Capture commands a factory build needs**, from getting the agreed spec to
+recording the build result and the router test, are on
+[Capture steps for a factory build](docs/capture-steps.md). They work with or
+without the exchange: a team that installs only Capture and a factory follows
+that page.
+
 ## The exchange
 
 The exchange is a local Git repo (`exchangeDir`). This extension writes:
@@ -159,7 +165,7 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   a path that does not exist.
 - `list(to)`: the open handoffs for `to` (a `syn.md` and no `syn-ack.md`), from
   any sender, newest first by the commit that added the `syn.md`.
-- `invokeAndParse(prompt, tags)`: start a fresh Herdr agent
+- `invokeAndParse(prompt, tags, wallTimeoutMs?)`: start a fresh Herdr agent
   (`hc run --bg --no-parent --name ax-<random> --cwd <agentCwd> <agentTemplate>`),
   asking it to write its JSON reply to a temp file outside every repo with one
   shell command. It waits with `hc wait`, parses the reply (from the file, or
@@ -167,7 +173,10 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   (`hc kill`, `hc rm`). It writes a `response` resource with `parsedResponse`,
   `rawResponse`, `terminal` and `tags`. It fails if the agent is stuck at a
   dialog before its first message or waiting at a prompt, or gives no JSON reply
-  in 25 minutes.
+  in time. **The turn's time limit** is `wallTimeoutMs` when the caller passes
+  it, as Capture's stand-in workflow does with its turn length, else 25 minutes;
+  the clock starts before the agent does, and the agent is ended when it runs
+  out, whether or not it has finished.
 
   With a reviewer template (its name holds `reviewer`) it also commits a verdict
   file. **The verdict mapping:** a reply whose `verdict` is `ready`,

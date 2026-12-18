@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.18.1",
+  "reviewedAt": "2026-12-18T12:35:20Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Reviewed against the previously recorded 2026.12.09.1 assessment and this release diff; schema/write mappings and upgrade chain checked. The 76-test suite passes, including error, timeout and echoed-prompt cases."
+    }
+  ]
+}

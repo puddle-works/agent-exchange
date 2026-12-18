@@ -128,6 +128,9 @@ export const InvokeArgsSchema = z.object({
   tags: z.record(z.string(), z.coerce.string()).default({}).describe(
     "Labels for the run, such as capture-request: <id>; they name the verdict file.",
   ),
+  wallTimeoutMs: z.number().int().min(1).optional().describe(
+    "How long the turn may take in all, in milliseconds, such as Capture's stand-in turn length. The agent is stopped then, whether or not it has finished. Leave it unset for the model's own 25 minutes.",
+  ),
 });
 
 /** One handoff in an answer. */
@@ -1088,7 +1091,10 @@ export function run(
 // ----------------------------------------------------------- invokeAndParse
 
 /** The last top-level JSON object in a screen's history, or null. */
-function lastJsonObject(text: string): Record<string, unknown> | null {
+function lastJsonObject(
+  text: string,
+  excluded: Set<string> = new Set(),
+): Record<string, unknown> | null {
   let last: Record<string, unknown> | null = null;
   for (let i = text.indexOf("{"); i >= 0; i = text.indexOf("{", i + 1)) {
     const end = matchingBrace(text, i);
@@ -1096,7 +1102,9 @@ function lastJsonObject(text: string): Record<string, unknown> | null {
     try {
       const v = JSON.parse(text.slice(i, end + 1));
       if (typeof v === "object" && v !== null && !Array.isArray(v)) {
-        last = v as Record<string, unknown>;
+        if (!excluded.has(JSON.stringify(v))) {
+          last = v as Record<string, unknown>;
+        }
         i = end;
       }
     } catch {
@@ -1200,7 +1208,8 @@ async function readReply(file: string): Promise<string | null> {
 
 /**
  * Start a fresh herdr agent from `agentTemplate`, wait for its JSON reply,
- * parse it and end the agent. With a reviewer template, its verdict is
+ * parse it and end the agent. The agent is ended once `wallTimeoutMs` has
+ * passed, when it is given, else `limits.totalMs`. With a reviewer template, its verdict is
  * committed to the exchange; a failed commit is reported, not thrown.
  */
 export async function invokeAndParse(
@@ -1208,6 +1217,9 @@ export async function invokeAndParse(
   settings: GlobalArgs,
   deps: Deps = behaviour.deps(settings),
 ): Promise<Omit<Response, "ranAt">> {
+  // The turn's clock starts here, so starting the agent counts against it.
+  const deadline = Date.now() +
+    (args.wallTimeoutMs ?? deps.limits.totalMs);
   const reviewer = settings.agentTemplate.includes("reviewer");
   const name = `ax-${deps.suffix()}`;
   const tmp = await Deno.makeTempDir({ prefix: "agent-exchange-" });
@@ -1243,15 +1255,23 @@ export async function invokeAndParse(
       );
     }
     let raw = await readReply(file);
-    const deadline = Date.now() + deps.limits.totalMs;
     while (raw === null && Date.now() < deadline) {
+      // The last wait ends with the turn, not a check-in later.
+      const left = Math.ceil((deadline - Date.now()) / 1000);
       const waited = await hcJson(deps, [
         "wait",
         terminal,
         "--json",
         "--timeout",
-        String(deps.limits.waitSeconds),
+        String(Math.max(1, Math.min(deps.limits.waitSeconds, left))),
       ]);
+      if (waited.status === "error") {
+        throw new Error(
+          `The agent ${terminal} reported an error:\n${
+            lastLines(await screen(deps, terminal))
+          }`,
+        );
+      }
       raw = await readReply(file);
       if (raw !== null) break;
       const status = waited.status;
@@ -1273,7 +1293,32 @@ export async function invokeAndParse(
       parsed = parseReply(raw);
     } else {
       const history = await screen(deps, terminal, 2000);
-      const found = lastJsonObject(history);
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `The agent ${terminal} gave no reply in time:\n${lastLines(history)}`,
+        );
+      }
+      // The terminal can echo the task itself. Its example JSON is input,
+      // not an answer, even when the agent stops without reporting an error.
+      const promptObjects = new Set<string>();
+      for (
+        let i = args.prompt.indexOf("{");
+        i >= 0;
+        i = args.prompt.indexOf("{", i + 1)
+      ) {
+        const end = matchingBrace(args.prompt, i);
+        if (end < 0) continue;
+        try {
+          const value = JSON.parse(args.prompt.slice(i, end + 1));
+          if (
+            typeof value === "object" && value !== null && !Array.isArray(value)
+          ) {
+            promptObjects.add(JSON.stringify(value));
+            i = end;
+          }
+        } catch { /* Not a JSON object. */ }
+      }
+      const found = lastJsonObject(history, promptObjects);
       if (!found) {
         throw new Error(
           `The agent ${terminal} gave no reply${
@@ -2010,7 +2055,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.07.1",
+  version: "2026.12.18.2",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -2023,6 +2068,24 @@ export const model = {
       toVersion: "2026.12.07.1",
       description:
         "Add handAndStartLead: one phrase hands a request to factory, claims it and starts a factory lead with its own tab in the Herdr window. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.09.1",
+      description:
+        "invokeAndParse takes an optional wallTimeoutMs and ends the agent when it runs out. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.18.1",
+      description:
+        "Report agent errors and timeouts without treating terminal prompt text as a reply. Existing settings are unchanged.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.18.2",
+      description:
+        "Bring back handAndStartLead, which 2026.12.09.1 and 2026.12.18.1 were released without. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

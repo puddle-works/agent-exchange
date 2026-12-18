@@ -274,3 +274,5 @@ capture", `run` with 0). `startLead` stays a method of its own, for a claimed
 handoff.
 
 <!-- END puddleworks-factory app section -->
+
+File bugs and follow-ups as GitHub issues in this repo; don't run bd.

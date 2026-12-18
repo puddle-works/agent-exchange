@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.09.1",
+  "reviewedAt": "2026-12-09T15:40:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. The code change (agent_exchange.ts:114-116, 1151-1153, 1189-1198, 1747-1752) reads no secret and logs nothing new: wallTimeoutMs is a number used only for a deadline and hc's --timeout. The new docs/capture-steps.md and docs/adr/0001-capture-steps-page.md are not shipped (manifest additionalFiles are README.md, LICENSE, agent-exchange.app-definition.json), and I read both in full for anything that shouldn't be public: they use placeholders only (DESK=/path/to/the/capture/repo, ME=you@example.com, OWNER_EMAIL, PUBLISHED_VERSION, $HOME/.factory-build/...), link only to public github.com/puddle-works repositories, and name no person, private hostname, token or key. The test fixture uses owner@example.com and /srv paths."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. No logging changed. A turn ended by wallTimeoutMs fails with the existing message 'The agent <terminal> gave no reply in time and its screen holds no JSON ...' plus the screen's last lines (agent_exchange.ts:1220-1228); ' in time' is chosen from Date.now() >= deadline, which now uses the wallTimeoutMs deadline, so the message is accurate for both the caller's limit and the 25-minute default. The new test asserts that text."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. The deadline is computed before makeTempDir and hc run (agent_exchange.ts:1152), so a slow start counts against the turn; if hc run alone outlasts the deadline the wait loop is skipped and the turn fails with 'no reply in time' unless a reply file or screen JSON already exists, then kill and rm run in finally. Each wait's --timeout is clamped to the time left (1191-1197): left = ceil(ms/1000) is >= 1 whenever the loop runs (it requires Date.now() < deadline), and max(1, ...) keeps hc from receiving 0. A blocked prompt, a stopped agent and a parse failure behave as before. low: after the deadline, a reply found on the screen (1218-1231) is still accepted and, for a reviewer, committed: a late answer is returned rather than refused. This matches the old behaviour and the README's 'gives no JSON reply in time' only loosely; acceptable."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. deno test --allow-read --allow-write --allow-run --allow-env extensions/models/ on deno 2.9.7: 69 passed, 4 failed, and the 4 are exactly the known sandbox-only failures from the global core.hooksPath (R2 x2, R4 failed verdict commit, L8 record that can't be committed). New tests: 'R4: a turn given wallTimeoutMs is stopped then' (300 ms limit with totalMs 5000 and waitSeconds 60: rejects with 'no reply in time' in under 2 s, the wait gets --timeout 1, and kill and rm run last); R5 parses an input with wallTimeoutMs 1_500_000 through method.arguments and checks it survives, and checks it is undefined when absent; the upgrade tests check the chain [2026.12.05.1, 2026.12.09.1] and that the new step returns a full settings object unchanged. low: no test exercises a clamp between 1 and waitSeconds (e.g. 2500 ms -> --timeout 3), and no test asserts that, with wallTimeoutMs absent, waits still pass waitSeconds; the existing 'R4: a timeout fails and the agent is still ended' covers the absent path's failure. low, pre-existing: the tests' exchange() helper leaves an /tmp/ax-test-* directory per test (about 79 per run; 473 present after a few runs)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. The purpose is that a turn can't outlive its Capture claim. Ways the limit can still be exceeded, all bounded: (a) ceil to whole seconds and the max(1, ...) floor (agent_exchange.ts:1191-1197) let the last wait run up to 1 s past the deadline, so a sub-second wallTimeoutMs is honoured at 1 s; (b) hc run's own 30 s bound (HC_TIMEOUT_MS, line 240) is not shortened by the deadline; (c) after the loop, screen(deps, terminal, 2000) at line 1219 (30 s bound) runs before the kill at line 1247, and kill and rm each have a 30 s bound; (d) each hc wait's process abort is still hcTimeoutMs = (waitSeconds + 30) s = 90 s (line 251), not the clamped --timeout, so an hc that ignores --timeout could run 90 s past the deadline. Worst case is roughly wallTimeoutMs + 1 s + 30 s read + 30 s kill (+ up to 90 s if hc misbehaves), inside Capture's 5-minute claim margin (Capture app_steps.ts lockUntil adds STAND_IN_LOCK_MARGIN_MS; capture.ts:103 says 5 minutes). low; smallest fix: pass the clamped bound to the wait, deps.hc([...wait args], (secs + 30) * 1000) via hcJson, and give the post-deadline screen read a short timeout."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. invokeAndParse(prompt, tags, wallTimeoutMs?) is additive and optional; the README (143-154) documents it, the 25-minute default and that the clock starts before the agent. Capture's stand-in workflow passes wallTimeoutMs: ${{ inputs.turnTimeoutMs }} (puddleworks-capture workflows/workflow-capture-stand-in.yaml:68), and Capture's own published review recorded that value arriving as a number (1500000 / 120000) on real swamp, which this schema accepts. low: with wallTimeoutMs absent the turn is not byte-for-byte as before: the 25 minutes now start before hc run instead of after it (old deadline was set after the first readReply), and the last wait is clamped so the turn no longer overshoots by up to a full 60 s wait. Both make the default slightly shorter and tighter, the README states it, and no caller depends on the old overshoot. low: README.md:43 links docs/capture-steps.md relatively, but docs/ isn't shipped, so the link is dead on the registry page (as the existing CLAUDE.md link at README.md:82 already is); fix by using https://github.com/puddle-works/agent-exchange/blob/main/docs/capture-steps.md."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. Cleanup is unchanged and still runs on every path: the try starts right after makeTempDir and terminal = name is known before hc run, so the finally (agent_exchange.ts:1246-1250) kills and removes the agent and deletes the temp dir whether the turn ends by reply, timeout, dialog, prompt or a throw from hc run. The new test asserts kill and rm are the last hc calls after a wallTimeoutMs stop. After the full test run no /tmp/agent-exchange-* temp dir was left (0 found). low: see idempotency-resilience for the bounded time between the deadline and the kill (screen read before kill)."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. The shipped set is unchanged (manifest.yaml: README.md, LICENSE, agent-exchange.app-definition.json, agent_exchange.ts, four workflows). The new docs pages and ADR are repository-only and hold no private data (see credentials-secrets). The swamp extension push manifest.yaml --dry-run --json resolved the same model, version 2026.12.09.1, contentHash c5094e15c6b3815705f0ca9ad5b41953d1355782d69b68b96be9838793276bbe. The doc comment at agent_exchange.ts:1141-1144 runs past the usual line length after the edit (deno fmt doesn't rewrap comments); cosmetic. low: the README's new relative link points at an unshipped file (see api-contracts)."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. I probed InvokeArgsSchema (agent_exchange.ts:114) directly: absent -> undefined; 0, -5, 1.5, null, NaN, Infinity, \"\" and \"1500000\" are rejected (no coercion, so a workflow passing a string fails loudly at parse rather than being misread); 1, 300 and 1e15 are accepted. The unit is milliseconds throughout: deadline = Date.now() + wallTimeoutMs, and only the hc --timeout is converted to seconds with ceil(ms/1000), so there is no ms/s mix-up. low: no upper bound, so 1e15 is accepted and effectively disables the limit, and values under 1000 are accepted but honoured at 1 s; @mgreten/cli-agent's same argument is .int().min(1000).max(3_600_000). Smallest fix: .min(1000).max(3_600_000) (Capture sends 60,000 to 3,300,000). Pre-existing: the object strips unknown keys rather than rejecting them."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. No resource lifetime changed: invokeAndParse still writes one response resource per call and the agent and temp dir are ended in finally. The change shortens how long a Herdr agent can live when the caller passes wallTimeoutMs, which is the point of the release."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. No method was added or removed; the change is an optional argument on invokeAndParse. The existing handoff, list, pick-up, startLead and invokeAndParse methods are unchanged in shape."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. wallTimeoutMs is validated by zod before execute (integer >= 1), so a bad value fails before any agent is started. No other preflight changed. low: see schema-strictness for the missing upper bound."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. Unchanged: agents are still named ax-<8 random letters/digits>, the response resource and verdict file names are built as before (tagSlug), and wallTimeoutMs is not part of any name."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. No change to what is read or written: the reply file under a fresh temp dir, hc's screen, and for reviewers a verdict commit to the exchange. wallTimeoutMs isn't recorded in the response resource (the response still holds parsedResponse, rawResponse, terminal, tags), which is fine since the caller supplies it."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Round 1, commit b9c148f against 4225ddb. manifest.yaml and model.version are both 2026.12.09.1 (tested in L1). The upgrades list is now [2026.12.05.1, 2026.12.09.1] in ascending order, and the new step (agent_exchange.ts:1747-1752) is the identity, so a desk's settings, including leadTemplate and leadCwd, are unchanged; the new test checks a full settings object round-trips. The new argument is optional on a method, not a global setting, so no setting needed migrating. The older test is still titled 'a desk on the published version upgrades to 2026.12.05.1' and checks upgrades[0]; still correct. The dry run raised no upgrade-check warning."
+    }
+  ]
+}
