@@ -1,6 +1,6 @@
 id: c522d561-b894-4c60-9192-0fb964554439
 name: "@puddleworks/agent-exchange"
-description: "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange, and run fresh herdr reviewers or workers whose replies are recorded there."
+description: "Hand work between Capture, Factory and herdr agents as handoffs committed to the agent exchange: hand request #N to factory (run with the number; the one-phrase recipes also claim it and start a factory lead), or pick up the last thing (run with 0)."
 version: 1
 tags:
   puddle: "true"
