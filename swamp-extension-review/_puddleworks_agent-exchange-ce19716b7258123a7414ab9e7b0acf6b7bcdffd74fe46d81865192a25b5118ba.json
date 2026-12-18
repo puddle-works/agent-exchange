@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.18.2",
+  "reviewedAt": "2026-12-18T17:43:21Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Round 2, judged again. No new setting or secret: wallTimeoutMs is a number used only for the deadline and hc's --timeout. docs/capture-steps.md uses placeholders (DESK, ME=you@example.com, OWNER_EMAIL). The test permissions are unchanged."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Carried from round 1: the model logs nothing itself, and every handAndStartLead answer names its cause. The change adds no logging; the new invokeAndParse errors name the terminal and show its last lines."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Round 2, judged again. The lead code is byte-identical to 88f8202 and invokeAndParse to d942fc8. An agent error and a passed deadline now throw, and the agent is ended in finally. Medium CR1, inherited unchanged from 2026.12.18.1: when the screen wraps an echoed prompt, a nested JSON object from it can still be taken as the reply."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Round 2, judged again. make test: 94 passed. All round 1 O-* tests are still there. Main adds four R4 tests (echoed prompt after a stop, wallTimeoutMs, agent error, timeout) and wallTimeoutMs in R5; the upgrade tests pin all five versions in order. No test covers a wrapped echo (CR1)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Carried from round 1: each step runs only if needed, a version never gets a second handoff, and a live lead starts nothing. That code is byte-identical to 88f8202."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Round 2, judged again for hc wait: --timeout is cut to the time left, at least 1 s, and status error is handled. herdr-app handling is carried from round 1. No HTTP. The shared screen() gained only an optional timeout, which invokeAndParse leaves unset, so it keeps 30 s."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Round 2, judged again. invokeAndParse still kills and removes its agent and temp folder in finally, on the new error and deadline paths too. Small overruns past wallTimeoutMs are already filed as #20. The lead and herdr-app bounds are unchanged from round 1."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Round 2, judged again. New docs and fixtures use placeholders only (example.com, /srv, /path/to). docs/ is not shipped, so the README's relative link to it is dead on the registry page; already filed as #20."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Round 2, judged again. InvokeArgsSchema gains an optional integer wallTimeoutMs, min 1, with no passthrough; its missing upper bound is filed as #20. HandAndStartLeadArgsSchema, ResultSchema and ResponseSchema are unchanged since round 1."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Carried from round 1: result and response keep infinite lifetime and garbageCollection 20. No new resource."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "Carried from round 1: action methods over the exchange, not a resource lifecycle."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Carried from round 1: both lead settings, the number, the sender, Capture's status and version, and the live-lead checks all run before hc run. Code unchanged."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Carried from round 1: one result instance and one response instance, each with its own schema."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Carried from round 1: Capture is read once through storedRequests; no data.latest across models. Run again here: contracts-check 4 workflows OK, guardrails-check ok."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Round 2, judged again. model.version and manifest.yaml are both 2026.12.18.2. upgrades lists 2026.12.05.1, 2026.12.07.1, 2026.12.09.1, 2026.12.18.1 and 2026.12.18.2 in order. I ran the chain from each of the four earlier versions: settings came out unchanged and valid."
+    }
+  ]
+}
