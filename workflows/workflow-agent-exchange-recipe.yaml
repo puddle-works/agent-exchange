@@ -1,22 +1,23 @@
 id: ae1c9fe3-8169-470d-b8da-9c56463e83e4
 name: "@puddleworks/agent-exchange-recipe"
 description: >-
-  Hand Capture request #N to factory: export its agreed outcome spec and open a
-  handoff to factory with its path. The puddlerouterRecipe tag is the recipe
-  puddlerouter reads: the phrasing it matches (a regex that must match the
-  whole turn), the data to show and how. It calls the same method as this
-  workflow's one step.
+  One phrase for Capture request #N: hand its agreed spec to factory unless it
+  is handed, claim the handoff unless it is claimed, and start a factory lead
+  on it, with its own tab in the Herdr window and the owner's go-ahead to
+  build. The puddlerouterRecipe tag is the recipe puddlerouter reads: the
+  phrasing it matches (a regex that must match the whole turn), the data to
+  show and how. It calls the same method as this workflow's one step.
 version: 1
 tags:
   maxReruns: "3"
   maxWallClock: "2m"
-  puddlerouterRecipe: '{"id":"agent-exchange-hand","extension":"@puddleworks/agent-exchange","pattern":"^hand #?([1-9][0-9]*) to factory(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","empty":"Nothing to pick up: no open handoff for factory and no agreed request you''re on.","source":{"url":"http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e","version":1}}'
+  puddlerouterRecipe: '{"id":"agent-exchange-hand","extension":"@puddleworks/agent-exchange","pattern":"^hand (?:request )?#?([1-9][0-9]*) to factory(?: ?[?.!]+)?$","dataName":"result","inputs":{"number":{"capture":1,"as":"int"}},"template":"{text}","empty":"Nothing was started: request #N isn''t agreed, so it can''t be handed to factory.","source":{"url":"http://127.0.0.1:3002/requests/0e468a86-b373-4b97-98b7-a2e4d1d754ba","version":2}}'
 inputs:
   type: object
   properties:
     number:
       type: integer
-      description: "The Capture request to hand to factory, such as 42."
+      description: "The Capture request to hand to factory and start a factory lead on, such as 42."
   required:
     - number
 jobs:
@@ -26,6 +27,6 @@ jobs:
         task:
           type: model_method
           modelIdOrName: agent-exchange-model
-          methodName: run
+          methodName: handAndStartLead
           inputs:
             number: ${{ inputs.number }}
