@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.23.1",
+  "reviewedAt": "2026-12-23T17:33:14Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. Changes since 35003fe, re-read in full and with the 04a44e1..5685cfd delta. queue.ts still reads no secret, setting or environment variable and has no global arguments. docs/hub/grants-queue.yaml holds only principals, no token. The new AMPAUTH (a) text (README.md:153-155, ADR-0002 Decision and Trade-offs) says user:amp's token is kept as an Amp workspace secret and never shows it in a command or input; the README's setup still writes tokens to a file passed with --token-file. extension quality earns secret-safe-docs. ADR-0002 states that one leaked user:amp token lets anyone act as every Amp thread until revoked, which is accurate."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. The queue logs nothing; each step's answer is a result resource with one line of text and each refusal is a thrown Error that swamp returns in the failed run's JSON (seen in my local swamp workflow runs and in e2e-queue-result.log). Round 1's low note is fixed: meta keys now use MetaKey (queue.ts:35-38) with its own rule message, and specHash is accepted. low: a holder that sends its own claim id in upper case passes the uuid check but gets 'held by another claim, <its own login>'s since ... Stop work on it' (queue.ts:223-226), which I reproduced locally; lower-casing claim/job ids before comparing, or a 'not this job's claim id' message, would fix it."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. queue.ts error paths are unchanged since round 1 apart from MetaKey: runStep (queue.ts:471-495) runs the pure step before any write, so a refused step leaves no partial state; readJobs (433-466) skips non-job and unparseable records and throws when a JOB_FORMAT record can't be parsed (test 'a saved job this version can't read stops the step' passes). I traced close's branches again: opener cancel of an open or claimed job is allowed; opener cancel of a closed job and any done/failed without a claim fall through to the right refusal; a holder's close after its lease lapsed but before a reclaim is allowed, as the README says. job.claim! on a hand-edited claimed record with claim null remains the only unguarded case, unreachable through the methods."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. deno test --allow-read --allow-write --allow-run --allow-env extensions/models/ (private TMPDIR and SWAMP_HOME): 109 passed, 0 failed, including the new 'named values take the keys the docs give, such as specHash, but not spaces' (queue_test.ts:718-729). deno check queue.ts agent_exchange.ts: ok. guardrails check: ok. contracts check: 9 workflows OK. In a fresh local swamp repo (scratch/r2repo) with queue.ts and the five workflows from 5685cfd I ran open with meta {specHash, request} (succeeded, stored as given), open with a numeric meta value (refused), claim, heartbeat and close. e2e-queue-result.log covers a real token-mode serve with four logins, two simultaneous claims, a lease lapse and every refusal; it ran on round-1 code, and the only queue.ts change since is the meta key rule, which the unit test and my local run cover. Gap (low): no test shows two workers under one login, the AMPAUTH (a) case (see data-access)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. open is idempotent per (queue, key, opener) while the job isn't closed (queue.ts:236-248); per-behavior locking makes each step's read-decide-write atomic, as the e2e's two simultaneous claims showed. Round 1's lows stay low: claim has no idempotency key, so a lost answer plus retry holds a second job until its lease runs out; open without key rerun between its job and result writes (maxReruns '3') can make a second job. AMPAUTH (a) makes the claim-retry recovery slightly weaker: round 1 said a client can find its lost claim in list by claim.by, but every Amp thread has claim.by user:amp, so a thread must match on its worker link instead; the README tells it to put its link there, so this still works."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. Round 1's blocker is resolved by Mark's QSPEC (b) ruling, and the record is clear: ADR-0002's Status (lines 8-12) says the package was built from request 44e19b0f v1, that Mark ruled on 23 Dec 2026 that HUB-SHAPE (a) is the queue's agreement and that the request and #233 are not revised, and the Trade-offs (81-84) no longer say a spec revision is needed; CLAUDE.md:278-280 says the queue is outside the spec and points to ADR-0002; Capture's ADR-0038 (commit cac9003) records the same QSPEC (b) and AMPAUTH (a). 5685cfd also removes the draft revision added in eeaabe3, consistent with (b). Round 1's medium is fixed: meta keys accept specHash (queue.ts:35-38, 60) as the method and workflow-queue-open.yaml:24 describe, confirmed by a local workflow run. I re-checked that the five workflows pass by only from ${{ run.initiatedBy }}, expose no by input, and name inputs the methods take (contracts check OK)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. No change since round 1: the queue starts no process, opens no file or socket and holds no timer; leases are checked when a step runs; schemas bound every field (title 200, body 20,000, 20 meta values of 500, result 20,000). low (round 1, unchanged): list writes every listed job in full, bodies and results included, into result-list, so max=500 with large bodies writes several MB per call."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. swamp extension push manifest.yaml --dry-run --json: version 2026.12.23.1, contentHash 76731bdf151ec7724f23529b24a2abd82b1f4250524f9f2b81b59c60ab052bea, only warning the missing review report. extension quality: status passed, 81% (B), cacheHash equal to the content hash, missing only symbols-docs (63%) and the provisional repository check. Round 1's blocker is fixed in cf1d134: 'not yet released' and the two lines naming Mark are gone from the README, ADR-0002 is linked by its github.com URL (README.md:111), and the manifest description now mentions the queue and limits the Herdr/Nightwire requirement to the Git exchange. low: the README links ADR-0002 on main, and origin/main (eeaabe3) still has the old ADR saying 'The spec needs a revision before the queue is released' plus spec/requests/44e19b0f-.../revision-v2-draft.md; merge 5685cfd to main before or with publishing. low: ADR-0002:5-6 still says 'not released', which turns false on publishing; it isn't shipped. low: README.md:153-155 states a Puddleworks deployment choice (all Amp threads as user:amp) as fact to a public reader; 'For example, Amp threads ... can all sign in as one login' would read better."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. unsetIfBlank (queue.ts:47-51) maps '', null and 0 to unset only for key, claim's job, heartbeat's leaseSeconds, close's claim and list's queue; by, queue names, lease bounds on claim, enums and list max are untouched and refuse blanks, as round 1 probed and the tests check. MetaKey (35-38) widens only meta keys to upper case; queue names keep the lower-case Name rule; keys with spaces are still refused (test) and non-string values are refused (my local run). Round 1's low stays low: heartbeat leaseSeconds as the string '0' coerces to 0 and is refused, but the workflow input is an integer with default 0, which swamp passes as a number. Upper-case UUIDs pass the id schemas and then never match (see logging-quality)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. Unchanged since round 1: job and result are lifetime infinite with garbageCollection 20 (queue.ts:512-527); each job has its own data name so its history doesn't crowd others; closed jobs are kept and every step reads all of them, which ADR-0002 and README ('What the queue doesn't do yet') state as fine for hundreds, not many thousands. low (round 1): the README tells a tool to read its result-<method> by version; if 20 more runs of that method land first, that version is collected. With every Amp thread sharing one hub, that window is shared too, but 20 runs between a run and its read is still unlikely."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. The queue has open (create), list (read), claim and heartbeat (update) and close (terminal); no delete or archive, a stated later step in ADR-0002. git diff 35003fe 5685cfd -- extensions/models/agent_exchange.ts changes only model.version (2026.12.18.2 to 2026.12.23.1) and appends one identity upgrade entry; no method, schema or resource of the Git exchange changed."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. zod validates arguments before execute, and every lease, claim and ownership rule is checked against freshly read jobs before any write. Identity still comes only from run.initiatedBy in all five workflows; the e2e log shows cross-login refusals (amp using mac-desk's claim id, capture claiming, outsider listing, amp running the behavior directly). I probed again in a local repo: claim, heartbeat with the holder's id, close; a held job can't be claimed by id; a closed job can't be closed again."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. Unchanged since round 1: data names are job-<randomUUID> and result-<method> (queue.ts:481, 492); the workflows hard-code modelIdOrName agent-exchange-queue, which the README tells the user to keep and grants-queue.yaml matches with data:agent-exchange-queue; workflow names are @puddleworks/agent-exchange-queue-<method> with their own UUID ids (workflows_test passes) and match the grants' resources exactly."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. The queue reads only its own behavior's job data and writes only its own job and result resources. Grants give run on workflows and read on data:agent-exchange-queue, never run on the behavior. AMPAUTH (a) check: README.md:153-155 and ADR-0002 describe it accurately (one login user:amp for every Amp thread, token as an Amp workspace secret, each thread's link as worker), and grants-queue.yaml already grants user:amp claim, heartbeat, close, list and read. I confirmed the consequence in a local repo, where every run has the same initiatedBy: a second 'thread' read the first's claim id from list and its heartbeat and close of that job as done both succeeded. So between Amp threads the claim id, which every reader can see, is the only separation. ADR-0002's trade-off ('tells Amp threads apart only by the worker label') says so; the README doesn't. low: add to README.md:155 'Threads that share a login aren't protected from each other: any of them can heartbeat or close a job another holds.' This is Mark's chosen trade-off and the claim ids are random, so it does not block."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Round 2, commit 5685cfd. manifest.yaml, the Git exchange's model.version and the queue's model.version are all 2026.12.23.1 (the version test checks the first two; I read the third at queue.ts:502). The Git exchange's upgrades gain one identity step to 2026.12.23.1 after 2026.12.18.2, ascending, round-tripped by the upgrade test. The queue's single identity entry to its own first version is harmless. The dry run raised no upgrade warning."
+    }
+  ]
+}
