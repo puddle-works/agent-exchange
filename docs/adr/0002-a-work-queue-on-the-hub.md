@@ -5,6 +5,12 @@
 Accepted (2026-12-23). First version built and tested against a local swamp
 serve in an orb; not released, and not on any real hub.
 
+**The queue's agreement.** This package was built from an agreed spec (Capture
+request 44e19b0f, version 1), and CLAUDE.md says anything beyond it needs a new
+spec. On 23 Dec 2026 Mark ruled (QSPEC (b)) that his HUB-SHAPE (a) answer is the
+agreement that covers the queue: the request and #233 are not revised for it.
+This record is where that agreement is written down.
+
 Mark chose HUB-SHAPE (a), HUB-UNPARK (b) and HUB-NOW (b) on 23 Dec 2026, in his
 Puck thread (T-01a2a24b-f0a9-7684-808b-7cd991c77ed8). The whole hub design is
 Capture's
@@ -51,6 +57,12 @@ to run on a shared swamp serve hub (Reservoir). It has five methods, each also a
   claimed.
 - **One step at a time.** swamp runs one method at a time per behavior, holding
   a lock on its data, so two claims at once never get the same job.
+- **Amp signs in as one login.** Amp threads, on the Mac or in an orb, share one
+  hub login, `user:amp`, whose server token is kept as an Amp workspace secret.
+  Each thread puts its own link in `worker` when it claims, so the hub shows
+  which thread holds a job. Mark chose this (AMPAUTH (a)) on 23 Dec 2026. The
+  login and the secret are made only when the hub is deployed, which waits for
+  Mark.
 - **The Git exchange stays.** The existing `@puddleworks/agent-exchange` type,
   its recipes and leads are unchanged until loop-exchange and herdr-agent take
   them over. A desk keeps whatever version it has pinned.
@@ -67,9 +79,12 @@ to run on a shared swamp serve hub (Reservoir). It has five methods, each also a
 **Trade-offs:**
 
 - Until loop-exchange and herdr-agent exist, the package holds both the old Git
-  exchange and the new queue, and its spec (`spec/app-spec.json`, request
-  44e19b0f) describes only the first. The spec needs a revision before the queue
-  is released.
+  exchange and the new queue. Its spec (`spec/app-spec.json`, request 44e19b0f)
+  still describes only the first; the queue's agreement is Mark's HUB-SHAPE (a)
+  answer, recorded above.
+- Every Amp thread shares `user:amp`, so the hub tells Amp threads apart only by
+  the `worker` label they give, and one leaked token lets anyone act as every
+  Amp thread until it is revoked.
 - The queue needs the hub up. When it is down, nothing can be claimed.
 - Each step reads every job, closed ones included. That is fine for hundreds of
   jobs, not for many thousands; closed jobs will need archiving later.

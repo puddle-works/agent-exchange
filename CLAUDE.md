@@ -275,4 +275,8 @@ handoff.
 
 <!-- END puddleworks-factory app section -->
 
+The work queue (`@puddleworks/agent-exchange/queue`) is outside the spec above.
+Mark agreed it through his HUB-SHAPE (a) answer on 23 Dec 2026, recorded in
+[ADR-0002](docs/adr/0002-a-work-queue-on-the-hub.md); that is its agreement.
+
 File bugs and follow-ups as GitHub issues in this repo; don't run bd.

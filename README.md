@@ -150,6 +150,10 @@ for an opener (`user:capture`) and two tools (`user:mac-desk` for Herdr,
 `user:amp` for Amp). Don't grant `run` on the `agent-exchange-queue` behavior
 itself to anyone but an admin: that would let a login act under another's name.
 
+Amp threads, on the Mac or in an orb, all sign in as one login, `user:amp`,
+whose token is kept as an Amp workspace secret. Each thread gives its own link
+as `worker` when it claims, so the list shows which thread holds each job.
+
 ### Set up a hub and try it
 
 On the hub's swamp repository, with this package pulled or its files copied in:
