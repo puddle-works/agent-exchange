@@ -494,8 +494,16 @@ const newId = () => crypto.randomUUID();
 /** The `@puddleworks/agent-exchange/queue` model. */
 export const model = {
   type: "@puddleworks/agent-exchange/queue",
-  version: "2026.12.18.2",
+  version: "2026.12.23.1",
   globalArguments: z.object({}),
+  upgrades: [
+    {
+      toVersion: "2026.12.23.1",
+      description:
+        "The first version of the queue. There is nothing to migrate.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+  ],
   resources: {
     job: {
       description:

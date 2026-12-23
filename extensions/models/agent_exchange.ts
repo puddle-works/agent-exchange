@@ -2055,7 +2055,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.18.2",
+  version: "2026.12.23.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -2086,6 +2086,12 @@ export const model = {
       toVersion: "2026.12.18.2",
       description:
         "Bring back handAndStartLead, which 2026.12.09.1 and 2026.12.18.1 were released without. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.23.1",
+      description:
+        "The package adds a separate work queue type for a swamp serve hub. This behavior and its settings are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
