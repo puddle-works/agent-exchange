@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.23.1",
+  "reviewedAt": "2026-12-23T10:59:33Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. queue.ts reads no secret, setting or environment variable and has no global arguments; it writes only its own job and result resources. The shipped docs/hub/grants-queue.yaml holds only example principals (user:capture, user:mac-desk, user:amp), no token. The README's hub setup mints a token and writes it to a file the user names (mac-desk.token), passed later with --token-file, never on the command line or in an input; extension quality's secret-safe-docs factor is earned. ADR-0002 already warns that jobs are readable by every login with read on the queue's data and shouldn't carry secrets; a claim id is readable too but is useless from another login (see data-access)."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. The queue logs nothing; each step's answer is a result resource with a one-line text, and each refusal is a thrown Error that swamp puts in the failed run's JSON. I read every message in queue.ts (find 204, checkClaim 210-222, claim 284-293, close 367-371, readJobs 450-452): each names the job and, for a lost claim, who holds it now and since when, and says 'Stop work on it.' The e2e log (e2e-queue-result.log) shows these arriving at the client through swamp serve. low: a bad meta key fails with zod's bare 'Invalid key in record at \"meta.specHash\"' (seen on a local swamp workflow run), not the Name rule's own message, so the caller isn't told the rule; see api-contracts."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. Every refusal throws before any write (runStep, queue.ts:466-490, calls the pure step first and only then writes), so a refused step leaves no partial state. readJobs (428-461) skips records that aren't queue jobs, skips unparseable JSON strings, and throws when a record that claims JOB_FORMAT can't be parsed instead of letting it vanish; I probed it with a stub context: string content parses, '{' and a foreign format are skipped, a job with rev:'x' throws 'A saved job can't be read'. statusAt/claim use job.claim! on a 'claimed' job; JobSchema allows claimed with claim null, so a hand-edited record would give a TypeError rather than a clear message; not reachable through the methods. low: a record whose content were bytes (Uint8Array) would be skipped silently; swamp's documented DataRecord gives parsed JSON in attributes, which is what the real serve returned in the e2e run, so this isn't reachable today."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. deno test --allow-read --allow-write --allow-run --allow-env extensions/models/ on deno 2.9.7 (private TMPDIR and SWAMP_HOME): 108 passed, 0 failed, including 14 queue tests (oldest-free claim, stale at the exact instant, old holder refused after reclaim, lapsed heartbeat renews, other login refused, key scope by queue and opener, close rules, list filters, newest rev wins, each workflow passes run.initiatedBy, heartbeat default 0, unreadable job stops the step). deno check of queue.ts and agent_exchange.ts passed. I ran my own probes of the schemas and state machine (scratch/axci/probe.ts) and a local swamp workflow run of all five workflows in a scratch repo; both matched the tests. The e2e log exercises a real token-mode swamp serve with four logins, two simultaneous claims and a 62 s lease lapse; the hub's queue.ts differs from 04a44e1 only in the version line and the upgrades entry, and its workflows and grants are byte-identical. Gap: no test uses a meta key from the documented examples, which is how the specHash rejection (api-contracts) went unnoticed."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. open is idempotent per (queue, key, opener) while the job isn't closed (queue.ts:231-243), shown in tests and in the e2e run. Two simultaneous claims got different jobs on the real serve because swamp holds the per-behavior lock for the whole method (skill doc behavior/references/concurrency.md), so read-decide-write is atomic. Retrying a refused heartbeat or close is harmless; close after close is refused, not double-applied. low: claim has no idempotency key, so a client that loses the run's answer and retries claims a second job; the first stays held under that login until its lease runs out, and the client can recover it from list (claim.by is its login, claim.id is in the job). low: an open without key that is rerun after its job write but before its result write (maxReruns '3') makes a second job; callers that care pass a key, as the README shows."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "issue",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. BLOCKER (high): ADR-0002 (docs/adr/0002-a-work-queue-on-the-hub.md:69-72) records 'The spec needs a revision before the queue is released', but spec/app-spec.json is unchanged since 35003fe: its purpose and the 'model type matches the app spec' test cover only the Git exchange, and its outOfScope still lists 'A remote for the exchange'. Publishing 2026.12.23.1 releases the queue against the package's own accepted decision record. Smallest fix: agree a spec revision that adds the queue (Mark's yes), or have Mark waive it and amend the ADR's trade-off to say so. MEDIUM: the meta key rule Name (queue.ts:30-33, ^[a-z0-9][a-z0-9._-]{0,63}$) rejects upper case, yet the method's own description (queue.ts:59) and workflow-queue-open.yaml:24 give 'specHash' as an example key; a local swamp workflow run with --input meta='{\"specHash\":\"abc\"}' failed with 'Invalid key in record at \"meta.specHash\"' (meta {\"request\":\"12\"} succeeded). Smallest fix: change both examples to spec-hash, or allow A-Z in meta keys only. Checked and fine: the five workflows name methods and inputs the type takes (contracts check: 9 workflows OK); by comes only from run.initiatedBy; an input of '${{ run.initiatedBy }}' is stored literally, not evaluated; the README's dataProduced/retrievalCommand instructions match a real run's JSON."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. The queue starts no process, opens no file or socket and holds no timer; leases are checked when a step runs. Each step writes one job resource per changed job plus one result. Sizes are bounded by the schemas (title 200, body 20,000, 20 meta values of 500, result 20,000). low: list writes every listed job in full, bodies and results included, into result-list, so max=500 with large bodies can write a result of several MB per call, kept 20 versions; a lighter list (no body/result) would fix it if lists grow. See lifetime-gc for the growth of closed jobs, which ADR-0002 and the README acknowledge."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "issue",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. swamp extension push manifest.yaml --dry-run --json resolved 2026.12.23.1, contentHash 2de518736868a5860740c549d3e940b3ec2e0fb74a66bb384c55ef738ff21bd6, both model types, nine workflows and docs/hub/grants-queue.yaml as an additional file; its only warning is this missing report. extension quality: passed, 81% (B), cacheHash equal to the content hash. BLOCKER (medium), README accuracy on the registry page: README.md:20-21 says the queue 'is new and not yet released', which is false the moment this version is published; README.md:202-204 ('Putting it on the Box ... wait for Mark') and :109-110 ('the shared middle Mark asked for') are internal project status naming a person, which this README did not do before; README.md:110 links docs/adr/0002, which isn't shipped, so it is dead on the registry. The manifest description (manifest.yaml:4) doesn't mention the queue and says the package needs Herdr (hc) and Nightwire's templates, which the queue doesn't. Smallest fix: drop 'and not yet released', rewrite the two Mark lines for a public reader, link the ADR by its github.com URL, and add a clause about the hub work queue to the description (updating the presentation test). Also low: symbol docs 63% (quality factor missing)."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. I probed every argument schema in deno and through a local swamp workflow run. Blank-as-unset (queue.ts:42-46) maps '', null and 0 to unset for key, claim's job, heartbeat's leaseSeconds, close's claim and list's queue; a missing key also parses. It does not touch by (blank or missing rejected, min 1), queue names (regex), lease bounds (claim leaseSeconds ''/0 rejected, 60.5 rejected as non-integer), liveness/outcome/state enums ('stuck' rejected on real swamp), or list max ('0' and 0 rejected on real swamp). low: heartbeat leaseSeconds '0' as a string is coerced to 0 and rejected (min 60) rather than treated as unset; swamp passes the workflow's integer default as a number (test at queue_test.ts:669, local heartbeat with default and with --input leaseSeconds=0 both succeeded), so only a direct behavior run (admin only) could hit it. Unknown argument keys are stripped, as in the Git exchange type. Job ids accept upper-case UUIDs, which then fail 'There is no job'; harmless. The meta key regex is stricter than its own examples; see api-contracts."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. job and result are lifetime infinite with garbageCollection 20 versions per data name (queue.ts:507-522). readModelData returns the latest version of each item (swamp skill api.md), so the 20-version history of a job doesn't affect reads; readJobs still keeps the highest rev as a guard. Closed jobs are never removed and every step reads all of them; ADR-0002 and README.md (What the queue doesn't do yet) state this as fine for hundreds of jobs, not thousands, with archiving later. low: the README tells a tool to read its own result-<method> by version; if more than 20 runs of the same method happen before it reads, that version is collected. A claimer can still recover its claim from list."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. The queue type has open (create), list (read), claim and heartbeat (update) and close (terminal state). There is no delete or archive of closed jobs; that is a stated later step (ADR-0002 trade-offs), and an admin can still remove data with swamp's own data commands. The Git exchange type's methods are unchanged: git diff 35003fe 04a44e1 -- extensions/models/agent_exchange.ts touches only model.version and appends one identity upgrade entry."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. Arguments are validated by zod before execute (refusals on real swamp read 'Method arguments validation failed: ...'), and every lease/claim/ownership rule is checked against freshly read jobs before anything is written. Identity is the main preflight: the five workflows pass by: ${{ run.initiatedBy }} and expose no by input (test at queue_test.ts:518); in the e2e run user:amp's heartbeat with user:mac-desk's claim id was refused, user:capture couldn't run claim, user:outsider couldn't run list, and user:amp's direct behavior run with by=user:mac-desk was refused ('does not have run on model:agent-exchange-queue'). My probes also refused: another login closing done with the holder's claim id, a non-opener cancelling without a claim, the opener closing done, claiming a held job by id. A login's own lapsed lease can be renewed by heartbeat until someone else claims it, as the README states."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. Data names are job-<crypto.randomUUID()> and result-<method> (queue.ts:476, 487). The workflows hard-code modelIdOrName agent-exchange-queue, and the README says to keep that name and gives the behavior create command; the shipped grants file uses data:agent-exchange-queue to match. Workflow names are @puddleworks/agent-exchange-queue-<method>, each with its own UUID id (workflows_test passes), and the grants file names them exactly as the e2e hub enforced them. Queue names are lower-case, 1-64 characters."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. The queue reads only its own behavior's job data (readModelData(context.definition.name, 'job')) and writes only its own job and result resources; it touches no file, process or network. Access on a hub rests on swamp grants: docs/hub/grants-queue.yaml gives each login run on the workflows it needs and read on data:agent-exchange-queue, and gives nobody run on the behavior; the e2e run confirmed those grants are enough for the workflows and that the behavior itself is refused. Every reader sees every job, including bodies, results and claim ids; ADR-0002 states this, and a leaked claim id is refused from any other login because checkClaim compares by as well as the id (queue.ts:218). The grants file's comment that nobody but an admin can act under another login matches what I traced."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Round 1, commit 04a44e1. Changes since 35003fe. manifest.yaml, the Git exchange's model.version and the queue's model.version are all 2026.12.23.1 (L1 test checks the first two). The Git exchange's upgrades list gains one identity step to 2026.12.23.1 after 2026.12.18.2, in ascending order, and the upgrade test now lists the full chain, including the 2026.12.18.2 entry it previously omitted, and round-trips a full settings object through the new step. The queue's single upgrade entry to its own first version is an identity on an empty settings object; harmless. The dry run raised no upgrade warning."
+    }
+  ]
+}
