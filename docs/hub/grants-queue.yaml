@@ -1,0 +1,65 @@
+# Grants for the work queue on a swamp serve hub. Copy into the hub repository's
+# grants/ folder and change the logins to your own. Each login runs the queue
+# workflows, which act as that login, and reads the queue's data to fetch its
+# results. Nobody but an admin gets `run` on the behavior itself, so nobody can
+# act under another login.
+grants:
+  # The opener, such as Capture's loop-exchange: opens jobs, cancels its own
+  # and reads the queue.
+  - subject: user:capture
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-open
+  - subject: user:capture
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-close
+  - subject: user:capture
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-list
+  - subject: user:capture
+    effect: allow
+    actions: [read]
+    resource: data:agent-exchange-queue
+  # The edges that do the work: herdr-agent on the Mac and amp-thread-control.
+  - subject: user:mac-desk
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-claim
+  - subject: user:mac-desk
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-heartbeat
+  - subject: user:mac-desk
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-close
+  - subject: user:mac-desk
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-list
+  - subject: user:mac-desk
+    effect: allow
+    actions: [read]
+    resource: data:agent-exchange-queue
+  - subject: user:amp
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-claim
+  - subject: user:amp
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-heartbeat
+  - subject: user:amp
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-close
+  - subject: user:amp
+    effect: allow
+    actions: [run]
+    resource: workflow:@puddleworks/agent-exchange-queue-list
+  - subject: user:amp
+    effect: allow
+    actions: [read]
+    resource: data:agent-exchange-queue

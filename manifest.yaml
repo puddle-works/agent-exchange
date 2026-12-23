@@ -9,12 +9,19 @@ additionalFiles:
   - README.md
   - LICENSE
   - agent-exchange.app-definition.json
+  - docs/hub/grants-queue.yaml
 models:
   - agent_exchange.ts
+  - queue.ts
 workflows:
   - workflow-agent-exchange.yaml
   - workflow-agent-exchange-recipe.yaml
   - workflow-agent-exchange-recipe-pick-up.yaml
   - workflow-agent-exchange-recipe-start-lead.yaml
+  - workflow-queue-open.yaml
+  - workflow-queue-claim.yaml
+  - workflow-queue-heartbeat.yaml
+  - workflow-queue-close.yaml
+  - workflow-queue-list.yaml
 labels:
   - puddlerouter-recipe

@@ -1,0 +1,43 @@
+id: f831d5ff-8dbf-42e5-a479-63b919cf6694
+name: "@puddleworks/agent-exchange-queue-close"
+description: "Close a job as done, failed or cancelled, as the login that holds it (or, to cancel, that opened it)."
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+
+inputs:
+  type: object
+  properties:
+    job:
+      type: string
+      description: "The job id."
+    claim:
+      type: string
+      description: "The current claim id. The opener can cancel without one."
+      default: ""
+    outcome:
+      type: string
+      description: "done, failed or cancelled."
+    result:
+      type: string
+      description: "What came of it."
+      default: ""
+  required: [job, outcome]
+
+jobs:
+  - name: main
+    description: "Run the queue's close as this run's login."
+    steps:
+      - name: close
+        description: "Close a job as done, failed or cancelled, as the login that holds it (or, to cancel, that opened it)."
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-queue
+          methodName: close
+          inputs:
+            by: ${{ run.initiatedBy }}
+            job: ${{ inputs.job }}
+            claim: ${{ inputs.claim }}
+            outcome: ${{ inputs.outcome }}
+            result: ${{ inputs.result }}

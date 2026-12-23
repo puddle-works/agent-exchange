@@ -1,0 +1,47 @@
+id: 8292d3ef-675d-46d6-b1e0-1f914a8a7282
+name: "@puddleworks/agent-exchange-queue-heartbeat"
+description: "Renew a claim's lease and report whether its agent is alive or blocked, as the login that holds it."
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+
+inputs:
+  type: object
+  properties:
+    job:
+      type: string
+      description: "The job id."
+    claim:
+      type: string
+      description: "The claim id claim handed back."
+    liveness:
+      type: string
+      description: "alive or blocked."
+    detail:
+      type: string
+      description: "What the agent is doing or waiting for."
+      default: ""
+    leaseSeconds:
+      type: integer
+      description: "A new lease length; 0 keeps the claim's."
+      default: 0
+  required: [job, claim, liveness]
+
+jobs:
+  - name: main
+    description: "Run the queue's heartbeat as this run's login."
+    steps:
+      - name: heartbeat
+        description: "Renew a claim's lease and report whether its agent is alive or blocked, as the login that holds it."
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-queue
+          methodName: heartbeat
+          inputs:
+            by: ${{ run.initiatedBy }}
+            job: ${{ inputs.job }}
+            claim: ${{ inputs.claim }}
+            liveness: ${{ inputs.liveness }}
+            detail: ${{ inputs.detail }}
+            leaseSeconds: ${{ inputs.leaseSeconds }}

@@ -1,0 +1,48 @@
+id: 3e8732e5-adf5-4fec-86ab-50c6e2117ea8
+name: "@puddleworks/agent-exchange-queue-open"
+description: "Add a job to a work queue on the hub, as the login that runs it."
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+
+inputs:
+  type: object
+  properties:
+    queue:
+      type: string
+      description: "The queue to add the job to, such as factory."
+    title:
+      type: string
+      description: "What the job is, in one line."
+    body:
+      type: string
+      description: "What the holder needs to do it."
+      default: ""
+    meta:
+      type: object
+      description: "Named values a tool reads, such as request or specHash."
+      default: {}
+    key:
+      type: string
+      description: "The opener's own key: opening it again while it isn't closed returns the same job."
+      default: ""
+  required: [queue, title]
+
+jobs:
+  - name: main
+    description: "Run the queue's open as this run's login."
+    steps:
+      - name: open
+        description: "Add a job to a work queue on the hub, as the login that runs it."
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-queue
+          methodName: open
+          inputs:
+            by: ${{ run.initiatedBy }}
+            queue: ${{ inputs.queue }}
+            title: ${{ inputs.title }}
+            body: ${{ inputs.body }}
+            meta: ${{ inputs.meta }}
+            key: ${{ inputs.key }}

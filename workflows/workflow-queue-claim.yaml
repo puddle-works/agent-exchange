@@ -1,0 +1,44 @@
+id: f2478ef1-0c57-428a-8dd7-24164ca8e7d6
+name: "@puddleworks/agent-exchange-queue-claim"
+description: "Claim the oldest free job in a queue, or a named one, as the login that runs it, with a lease."
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+
+inputs:
+  type: object
+  properties:
+    queue:
+      type: string
+      description: "The queue to claim from."
+    job:
+      type: string
+      description: "A job id to claim. Leave it empty for the oldest free job."
+      default: ""
+    worker:
+      type: string
+      description: "Which of your agents holds it, such as a Herdr terminal or an Amp thread link."
+      default: ""
+    leaseSeconds:
+      type: integer
+      description: "How long the claim lasts without a heartbeat, 60 to 86400 seconds."
+      default: 900
+  required: [queue]
+
+jobs:
+  - name: main
+    description: "Run the queue's claim as this run's login."
+    steps:
+      - name: claim
+        description: "Claim the oldest free job in a queue, or a named one, as the login that runs it, with a lease."
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-queue
+          methodName: claim
+          inputs:
+            by: ${{ run.initiatedBy }}
+            queue: ${{ inputs.queue }}
+            job: ${{ inputs.job }}
+            worker: ${{ inputs.worker }}
+            leaseSeconds: ${{ inputs.leaseSeconds }}

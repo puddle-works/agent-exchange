@@ -14,6 +14,12 @@ set `hcBin` to its `hc` CLI (herdr-core), and install the `claude-reviewer`,
 Herdr window comes from the Herdr app's `herdr-app` CLI, found on `PATH`.
 Nightwire's Exchange panel shows the exchange.
 
+The package also has a second, separate piece: a **work queue** that runs on a
+shared swamp serve hub, so Herdr on the Mac and Amp threads, on the Mac or in an
+orb, take jobs from one place. It knows nothing about Capture, Herdr or Amp. See
+[The work queue](#the-work-queue-on-a-hub) below. The queue is new and not yet
+released.
+
 ## For the user
 
 These phrases are answered by recipes through puddlerouter with no model call.
@@ -94,6 +100,112 @@ no amend, reset or rebase.
 `user.name` and `user.email` in the exchange repo: the person whose desk runs
 the phrase. No `--author` is forced, even when puddlerouter runs a phrase inside
 a Claude Code session. The tool acts for its user, so it commits as them.
+
+## The work queue (on a hub)
+
+`@puddleworks/agent-exchange/queue` is a list of jobs kept on one swamp serve
+that every tool signs in to. A tool takes a job, keeps it while its agent works,
+and closes it when done. Two tools can never hold the same job, and if a tool
+goes quiet its job is freed for someone else. This is the shared middle Mark
+asked for in [ADR-0002](docs/adr/0002-a-work-queue-on-the-hub.md): Herdr- and
+Amp-specific code stays in their own pieces, which talk to the queue.
+
+It is separate from the Git exchange above. Nothing in this section changes
+handoffs, recipes or leads.
+
+### How a job moves
+
+1. **Open.** Something that has work, such as Capture's loop-exchange, opens a
+   job in a named queue, such as `factory`, with a title, a body and a few named
+   values. It can give the job a key, such as `mac-desk/request-12-v2`; when the
+   same login opens with that key again while the job isn't closed, it gets the
+   same job back.
+2. **Claim.** A tool claims the oldest free job, or a named one. It gets a claim
+   id and a lease: 15 minutes unless it asks for between 1 minute and a day.
+3. **Heartbeat.** While its agent works, the tool renews the lease and says
+   whether the agent is `alive` or `blocked`, with a short reason such as
+   "Waiting at Claude Code's folder-trust prompt". The queue shows this to
+   everyone. It never answers the agent's question; a person does.
+4. **Close.** The tool closes the job as `done` or `failed`, with a result such
+   as a build result's address. The opener, or the holder, can close it as
+   `cancelled` instead.
+
+If a lease runs out without a heartbeat, the job shows as `stale` and the next
+claim takes it, with a new claim id. The old holder's late heartbeat or close is
+then refused, with a message saying who holds it now, so it knows to stop. A
+late heartbeat that arrives before anyone else claims the job still renews it.
+
+### Who can do what
+
+Every step is a hub workflow, `@puddleworks/agent-exchange-queue-` followed by
+`open`, `claim`, `heartbeat`, `close` or `list`, that passes the run's own login
+to the queue. So a job records who opened, claimed and closed it from the login,
+never from what the caller typed, and a claim id is refused from any other
+login.
+
+Give each tool its own server token, and grants for the workflows it needs plus
+`read` on the queue's data, which is how it reads its answers.
+[`docs/hub/grants-queue.yaml`](docs/hub/grants-queue.yaml) is a complete example
+for an opener (`user:capture`) and two tools (`user:mac-desk` for Herdr,
+`user:amp` for Amp). Don't grant `run` on the `agent-exchange-queue` behavior
+itself to anyone but an admin: that would let a login act under another's name.
+
+### Set up a hub and try it
+
+On the hub's swamp repository, with this package pulled or its files copied in:
+
+```bash
+swamp behavior create @puddleworks/agent-exchange/queue agent-exchange-queue
+cp docs/hub/grants-queue.yaml grants/queue.yaml   # then edit the logins
+swamp access token mint mac-desk --principal user:mac-desk --duration 30d
+swamp access token reveal mac-desk --json | jq -r .token > mac-desk.token  # give it to that tool
+swamp serve --auth-mode token --admins user:admin --port 9321
+```
+
+The workflows name the behavior `agent-exchange-queue`, so keep that name. From
+a tool's machine, with its token in a file:
+
+```bash
+HUB=ws://127.0.0.1:9321
+Q=@puddleworks/agent-exchange-queue
+swamp workflow run $Q-claim --server $HUB --token-file mac-desk.token \
+  --input queue=factory --input worker=hc:lead-1 --json
+```
+
+The run's JSON lists what it wrote under `dataProduced`. Read its answer, the
+`result-claim` item, with the `retrievalCommand` given there, adding
+`--server $HUB --token-file mac-desk.token`. That command names the version this
+run wrote. Don't read the latest `result-claim` instead: another tool's claim a
+moment later writes a newer one. The answer's `items[0]` is the job, with
+`claim.id`; `text` says what happened in one line.
+
+Then, while the agent works:
+
+```bash
+swamp workflow run $Q-heartbeat --server $HUB --token-file mac-desk.token \
+  --input job=<job id> --input claim=<claim id> --input liveness=alive
+swamp workflow run $Q-close --server $HUB --token-file mac-desk.token \
+  --input job=<job id> --input claim=<claim id> --input outcome=done \
+  --input result=<what came of it>
+```
+
+A refused step fails the run, and its JSON carries the queue's reason, such as
+"Job … is held by another claim, user:amp's since … Stop work on it."
+
+The `list` step shows the jobs in a queue, oldest first, each with its state
+now: `open`, `claimed`, `stale` or `closed`, who holds it, until when, and its
+last liveness report. `state` picks `active` (the default: everything not
+closed), one state, or `all`.
+
+### What the queue doesn't do yet
+
+- It isn't on a real hub. It has been run against a local swamp serve in an orb
+  only. Putting it on the Box, and giving Herdr and Amp their tokens, wait for
+  Mark.
+- No tool uses it yet. herdr-agent, amp-thread-control and loop-exchange each
+  need a small change to open, claim, send heartbeats and close.
+- Closed jobs are kept, and every step reads all jobs, which is fine for
+  hundreds of jobs but not for many thousands.
 
 ## For the builder
 
@@ -298,12 +410,13 @@ Success is an `ack.md` beside the handoff's `syn.md`, committed, and
 
 ```bash
 DENO=$(swamp doctor extensions --json | jq -r '.denoPath')
-$DENO check extensions/models/agent_exchange.ts
+$DENO check extensions/models/agent_exchange.ts extensions/models/queue.ts
 $DENO test --allow-read --allow-write --allow-run --allow-env extensions/models/
 ```
 
 The tests run real `git` in temp repos, each with its own identity, and fake
-swamp, hc and herdr-app.
+swamp, hc and herdr-app. The queue's tests run its steps on a fixed clock with
+no swamp at all, and check that each queue workflow passes the run's login.
 
 CI (`.github/workflows/ci.yml`) runs the tests and a publish dry run. The dry
 run needs two repository secrets, `SWAMP_API_KEY` and `SWAMP_SIGNIN_TOKEN`:

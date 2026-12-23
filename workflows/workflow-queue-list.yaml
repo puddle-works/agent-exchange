@@ -1,0 +1,40 @@
+id: acf5cfcc-1d9f-4e45-ae6e-b72da6fc6b1c
+name: "@puddleworks/agent-exchange-queue-list"
+description: "List the jobs on the hub's work queue, oldest first, with each one's state now."
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+
+inputs:
+  type: object
+  properties:
+    queue:
+      type: string
+      description: "Only this queue. Leave it empty for all."
+      default: ""
+    state:
+      type: string
+      description: "active (default), open, claimed, stale, closed or all."
+      default: active
+    max:
+      type: integer
+      description: "At most this many, 1 to 500."
+      default: 100
+  required: []
+
+jobs:
+  - name: main
+    description: "Run the queue's list as this run's login."
+    steps:
+      - name: list
+        description: "List the jobs on the hub's work queue, oldest first, with each one's state now."
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-queue
+          methodName: list
+          inputs:
+            by: ${{ run.initiatedBy }}
+            queue: ${{ inputs.queue }}
+            state: ${{ inputs.state }}
+            max: ${{ inputs.max }}

@@ -1,0 +1,78 @@
+# 0002: agent-exchange adds a work queue that knows no tool, for a swamp hub
+
+## Status
+
+Accepted (2026-12-23). First version built and tested against a local swamp
+serve in an orb; not released, and not on any real hub.
+
+Mark chose HUB-SHAPE (a), HUB-UNPARK (b) and HUB-NOW (b) on 23 Dec 2026, in his
+Puck thread (T-01a2a24b-f0a9-7684-808b-7cd991c77ed8). The whole hub design is
+Capture's
+[ADR-0038](https://github.com/puddle-works/puddleworks-capture/blob/main/docs/adr/0038-reservoir-hub-cache-and-queue.md).
+This record covers only what it means for agent-exchange.
+
+## Context
+
+Mark works with agents in Herdr on his Mac and in Amp, on the Mac and in orbs.
+He wants the shared part to belong to neither: "While the endpoints can be amp
+and herdr specific the central stuff should be independent. Use swamp".
+
+agent-exchange's handoffs live in a Git folder on the Mac with no remote, so an
+Amp thread in an orb can't see them. The same behavior also holds Capture's
+wiring and the code that starts Herdr agents. The 5 Dec split plan already moves
+those out, into loop-exchange and herdr-agent, and leaves agent-exchange as the
+generic part.
+
+Capture request #233, agreed on 22 Dec, asks for checks that an agent is still
+alive and for agents stuck on a question to be spotted, and reported, never
+unblocked.
+
+## Decision
+
+agent-exchange gains a second type, `@puddleworks/agent-exchange/queue`, meant
+to run on a shared swamp serve hub (Reservoir). It has five methods, each also a
+`@puddleworks/agent-exchange-queue-*` workflow: `open`, `claim`, `heartbeat`,
+`close` and `list`.
+
+- **A job knows no tool.** It is a queue name, a title, a body, up to 20 named
+  values, an optional key from its opener, a claim and a result. Nothing in the
+  type mentions Capture, Factory, Herdr or Amp.
+- **A claim is a lease.** It lasts 15 minutes unless the claimer asks for
+  between 1 minute and a day, and each heartbeat renews it. A lease that runs
+  out leaves the job `stale`; the next claim takes it with a new claim id, and
+  the old holder is refused from then on. No timer runs: each step checks the
+  leases when it runs.
+- **Liveness is reported, never fixed (#233).** Each heartbeat says `alive` or
+  `blocked`, with a reason. herdr-agent and amp-thread-control decide which,
+  from what they can see of their agent. The queue records it and shows it.
+- **The login is the actor.** The workflows pass `run.initiatedBy` as `by`, and
+  tools get `run` only on the workflows, plus `read` on the queue's data to
+  fetch their answers. A claim id is refused from any login but the one that
+  claimed.
+- **One step at a time.** swamp runs one method at a time per behavior, holding
+  a lock on its data, so two claims at once never get the same job.
+- **The Git exchange stays.** The existing `@puddleworks/agent-exchange` type,
+  its recipes and leads are unchanged until loop-exchange and herdr-agent take
+  them over. A desk keeps whatever version it has pinned.
+
+## Consequences
+
+**Good:**
+
+- Herdr and Amp, wherever they run, take work from one place, and only one of
+  them holds a job at a time.
+- A stuck agent shows on the hub with what it waits for.
+- A new tool needs only its own edge piece and a login.
+
+**Trade-offs:**
+
+- Until loop-exchange and herdr-agent exist, the package holds both the old Git
+  exchange and the new queue, and its spec (`spec/app-spec.json`, request
+  44e19b0f) describes only the first. The spec needs a revision before the queue
+  is released.
+- The queue needs the hub up. When it is down, nothing can be claimed.
+- Each step reads every job, closed ones included. That is fine for hundreds of
+  jobs, not for many thousands; closed jobs will need archiving later.
+- Any login with `read` on the queue's data can read every job, including claim
+  ids. That is safe because a claim id is useless from another login, but jobs
+  shouldn't carry secrets.
