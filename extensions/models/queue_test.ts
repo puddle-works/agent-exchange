@@ -714,3 +714,16 @@ Deno.test("a saved job this version can't read stops the step instead of vanishi
     "A saved job can't be read",
   );
 });
+
+Deno.test("named values take the keys the docs give, such as specHash, but not spaces", () => {
+  const base = { by: "user:capture", queue: "factory", title: "Build #12" };
+  const ok = OpenArgsSchema.parse({
+    ...base,
+    meta: { request: "12", specHash: "8bcb2d14" },
+  });
+  assertEquals(ok.meta.specHash, "8bcb2d14");
+  assertEquals(
+    OpenArgsSchema.safeParse({ ...base, meta: { "spec hash": "x" } }).success,
+    false,
+  );
+});

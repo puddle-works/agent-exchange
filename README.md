@@ -17,8 +17,7 @@ Nightwire's Exchange panel shows the exchange.
 The package also has a second, separate piece: a **work queue** that runs on a
 shared swamp serve hub, so Herdr on the Mac and Amp threads, on the Mac or in an
 orb, take jobs from one place. It knows nothing about Capture, Herdr or Amp. See
-[The work queue](#the-work-queue-on-a-hub) below. The queue is new and not yet
-released.
+[The work queue](#the-work-queue-on-a-hub) below.
 
 ## For the user
 
@@ -106,9 +105,10 @@ a Claude Code session. The tool acts for its user, so it commits as them.
 `@puddleworks/agent-exchange/queue` is a list of jobs kept on one swamp serve
 that every tool signs in to. A tool takes a job, keeps it while its agent works,
 and closes it when done. Two tools can never hold the same job, and if a tool
-goes quiet its job is freed for someone else. This is the shared middle Mark
-asked for in [ADR-0002](docs/adr/0002-a-work-queue-on-the-hub.md): Herdr- and
-Amp-specific code stays in their own pieces, which talk to the queue.
+goes quiet its job is freed for someone else. Code for one tool, such as Herdr
+or Amp, stays in that tool's own piece, which talks to the queue. Why it is
+built this way:
+[ADR-0002](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0002-a-work-queue-on-the-hub.md).
 
 It is separate from the Git exchange above. Nothing in this section changes
 handoffs, recipes or leads.
@@ -199,11 +199,10 @@ closed), one state, or `all`.
 
 ### What the queue doesn't do yet
 
-- It isn't on a real hub. It has been run against a local swamp serve in an orb
-  only. Putting it on the Box, and giving Herdr and Amp their tokens, wait for
-  Mark.
-- No tool uses it yet. herdr-agent, amp-thread-control and loop-exchange each
-  need a small change to open, claim, send heartbeats and close.
+- You run the hub yourself: this package gives the queue, its workflows and an
+  example grants file, not a hosted service. You mint each tool's token.
+- Tools open, claim, send heartbeats and close themselves; the queue starts no
+  agent and answers no agent's question.
 - Closed jobs are kept, and every step reads all jobs, which is fine for
   hundreds of jobs but not for many thousands.
 

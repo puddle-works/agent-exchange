@@ -31,6 +31,11 @@ const Name = z.string().regex(
   /^[a-z0-9][a-z0-9._-]{0,63}$/,
   "Use 1 to 64 lower-case letters, digits, '.', '_' or '-', starting with a letter or digit.",
 );
+/** A named value's key: letters of either case, digits, '.', '_' or '-'. */
+const MetaKey = z.string().regex(
+  /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
+  "Use 1 to 64 letters, digits, '.', '_' or '-', starting with a letter or digit.",
+);
 const By = z.string().min(1).max(200).describe(
   "Who is acting: the hub's agent-exchange-queue-* workflows pass the run's login (run.initiatedBy).",
 );
@@ -52,7 +57,7 @@ export const OpenArgsSchema = z.object({
   body: z.string().max(20_000).default("").describe(
     "What the holder needs to do it.",
   ),
-  meta: z.record(Name, z.string().max(500)).refine(
+  meta: z.record(MetaKey, z.string().max(500)).refine(
     (m) => Object.keys(m).length <= 20,
     "At most 20 named values.",
   ).default({}).describe(
