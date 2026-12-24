@@ -13,6 +13,32 @@ jobs:
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed
         with:
           deno-version: 2.9.7
+      # The hook tests (git_cut_test.ts) need git 2.55 or newer, which runs
+      # hooks set in config. Use the runner's git if it is new enough, else
+      # build 2.55.0 from kernel.org's tarball, pinned by its sha256. Either
+      # way TEST_GIT names it; the tests stop loudly on an older git.
+      - name: Git 2.55 or newer for the hook tests
+        env:
+          GIT_TARBALL: https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.55.0.tar.xz
+          GIT_SHA256: 457fdb04dc8728e007d4688695e6912e6f680727920f2a40bf11eacc17505357
+        run: |
+          set -eu
+          have=$(git --version | sed -n 's/^git version \([0-9]*\)\.\([0-9]*\).*/\1 \2/p')
+          set -- $have
+          if [ "$1" -gt 2 ] || { [ "$1" -eq 2 ] && [ "$2" -ge 55 ]; }; then
+            echo "TEST_GIT=$(command -v git)" >> "$GITHUB_ENV"
+          else
+            src="$RUNNER_TEMP/git-src"
+            mkdir -p "$src"
+            curl -fsSL --proto '=https' -o "$src/git.tar.xz" "$GIT_TARBALL"
+            echo "$GIT_SHA256  $src/git.tar.xz" | sha256sum -c -
+            tar -xJf "$src/git.tar.xz" -C "$src" --strip-components=1
+            make -C "$src" -j"$(nproc)" prefix="$RUNNER_TEMP/git" \
+              NO_CURL=1 NO_EXPAT=1 NO_GETTEXT=1 NO_TCLTK=1 NO_PERL=1 \
+              NO_PYTHON=1 NO_OPENSSL=1 NO_RUST=1 install >/dev/null
+            echo "TEST_GIT=$RUNNER_TEMP/git/bin/git" >> "$GITHUB_ENV"
+          fi
+          tail -n1 "$GITHUB_ENV"
       - run: deno test --allow-read --allow-write --allow-run --allow-env extensions/models/
       # The hook that asks before an adversarial review round (.claude/).
       - run: deno test --allow-read --allow-run .claude/
