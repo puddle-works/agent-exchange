@@ -1446,8 +1446,9 @@ Then end your turn. Do not write any other file.`;
 async function hcJson(
   deps: Deps,
   args: string[],
+  timeoutMs?: number,
 ): Promise<Record<string, unknown>> {
-  const out = await deps.hc(args);
+  const out = await deps.hc(args, timeoutMs);
   if (out.code !== 0) throw failed(`hc ${args[0]}`, out);
   try {
     return JSON.parse(out.stdout);
@@ -1456,24 +1457,45 @@ async function hcJson(
   }
 }
 
-async function screen(
+/** A terminal's screen, or why `hc read` couldn't give it. */
+async function readScreen(
   deps: Deps,
   terminal: string,
   lines = 0,
   timeoutMs?: number,
-): Promise<string> {
+): Promise<{ text: string; error?: string }> {
   const out = await deps.hc([
     "read",
     terminal,
     "--json",
     ...(lines ? ["--lines", String(lines)] : []),
   ], timeoutMs);
+  if (out.code !== 0) {
+    return {
+      text: "",
+      error: oneLine((out.stderr || out.stdout).trim().slice(0, 300)) ||
+        `hc read exited ${out.code}`,
+    };
+  }
   try {
     const text = JSON.parse(out.stdout).text;
-    return typeof text === "string" ? text : "";
+    return typeof text === "string"
+      ? { text }
+      : { text: "", error: "hc read gave no text" };
   } catch {
-    return "";
+    return { text: "", error: "hc read did not answer in JSON" };
   }
+}
+
+/** A screen to show, naming a read that failed instead of showing nothing. */
+async function screen(
+  deps: Deps,
+  terminal: string,
+  lines = 0,
+  timeoutMs?: number,
+): Promise<string> {
+  const read = await readScreen(deps, terminal, lines, timeoutMs);
+  return read.error ? `(couldn't read the screen: ${read.error})` : read.text;
 }
 
 const lastLines = (text: string, n = 12) =>
@@ -1523,7 +1545,7 @@ export async function invokeAndParse(
       `role=${reviewer ? "reviewer" : "worker"}`,
       settings.agentTemplate,
       `${args.prompt}${replyInstructions(file)}`,
-    ]);
+    ], Math.max(1, deadline - Date.now())); // M2: hc run has the time left
     terminal = typeof started.address === "string" ? started.address : name;
     const first = started.first_message as
       | { sent?: boolean; reason?: string | null }
@@ -1582,7 +1604,13 @@ export async function invokeAndParse(
     if (raw !== null) {
       parsed = parseReply(raw);
     } else {
-      const history = await screen(deps, terminal, 2000, AFTER_START_MS);
+      const read = await readScreen(deps, terminal, 2000, AFTER_START_MS);
+      if (read.error) {
+        throw new Error(
+          `The agent ${terminal} left no reply file, and its screen couldn't be read (${read.error}), so its reply is unknown.`,
+        );
+      }
+      const history = read.text;
       if (Date.now() >= deadline) {
         throw new Error(
           `The agent ${terminal} gave no reply in time:\n${lastLines(history)}`,

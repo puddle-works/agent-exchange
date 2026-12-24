@@ -358,10 +358,13 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   and each wait is cut to the time left. The agent is ended when the limit runs
   out, whether or not it has finished, and a reply first seen after it, in the
   reply file or on the screen, fails the turn: no verdict is committed from it.
-  Each `hc wait` is bounded at its own `--timeout` plus 5 s, and the screen read
-  after the limit at 3 s, and when the agent is ended its `hc kill` and `hc rm`
-  get 3 s each, so a turn usually ends a few seconds late at most; up to about
-  35 s late if `hc` itself hangs.
+  `hc run` is bounded at the time left, each `hc wait` at its own `--timeout`
+  plus 5 s, each screen read at 3 s, and when the agent is ended its `hc kill`
+  and `hc rm` get 3 s each. So a turn usually ends a few seconds late at most,
+  and no more than about 15 s late even if `hc` itself hangs. A screen read that
+  fails or runs out of time is reported as such: with no reply file, the turn
+  fails saying the screen couldn't be read, and anything else it shows reads
+  "(couldn't read the screen: …)".
 
   With a reviewer template (its name holds `reviewer`) it also commits a verdict
   file. **The verdict mapping:** a reply whose `verdict` is `ready`,

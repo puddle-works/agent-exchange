@@ -1228,6 +1228,70 @@ Deno.test("N2: with no reply file, the screen read and the final hc kill and rm 
   }
 });
 
+/** hc whose read fails as a timeout would, with JSON in its error text. */
+const readFails = (inner: Exec): Exec => (args, ms) =>
+  args[0] === "read"
+    ? Promise.resolve({
+      code: -1,
+      stdout: "",
+      stderr: 'hc: Signal timed out. {"verdict":"ready"}',
+    })
+    : inner(args, ms);
+
+Deno.test("M2: a screen read that fails says so, and its error text is never taken as the reply", async () => {
+  const dir = await exchange();
+  const before = await head(dir);
+  const err = await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {} },
+        settings(dir, "claude-reviewer"),
+        deps(dir, { hc: readFails(fakeHc({}).hc) }),
+      ),
+    Error,
+  );
+  assertStringIncludes(err.message, "couldn't be read");
+  assertStringIncludes(err.message, "Signal timed out");
+  assertEquals(err.message.includes("holds no JSON"), false);
+  assertEquals(await head(dir), before);
+  // Where the screen is only shown, the failure is named instead of blank.
+  const dialog = await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {} },
+        settings(dir),
+        deps(dir, {
+          hc: readFails(
+            fakeHc({ run: { address: "t9", first_message: { sent: false } } })
+              .hc,
+          ),
+        }),
+      ),
+    Error,
+  );
+  assertStringIncludes(dialog.message, "couldn't read the screen");
+});
+
+Deno.test("M2: invokeAndParse's hc run is bounded at the time left", async () => {
+  const dir = await exchange();
+  const one = boundHc(fakeHc({ reply: { text: '{"a":1}', onWait: 1 } }).hc);
+  await invokeAndParse(
+    { prompt: "p", tags: {}, wallTimeoutMs: 2500 },
+    settings(dir),
+    deps(dir, { hc: one.hc }),
+  );
+  const run = one.bounds.find((b) => b[0] === "run")![2]!;
+  assert(run > 2000 && run <= 2500, String(run));
+  const two = boundHc(fakeHc({ reply: { text: '{"a":1}', onWait: 1 } }).hc);
+  await invokeAndParse(
+    { prompt: "p", tags: {} },
+    settings(dir),
+    deps(dir, { hc: two.hc, limits: { waitSeconds: 1, totalMs: 7000 } }),
+  );
+  const def = two.bounds.find((b) => b[0] === "run")![2]!;
+  assert(def > 6000 && def <= 7000, String(def));
+});
+
 Deno.test("#20.4: the README links only to files the package ships, or to GitHub", async () => {
   const readme = await Deno.readTextFile(
     new URL("../../README.md", import.meta.url),
@@ -2974,7 +3038,7 @@ Deno.test("startLead without leadTemplate or leadCwd names each one and reads no
   assertEquals(one.text.includes("leadTemplate"), false);
 });
 
-Deno.test("G1: only startLead's hc run is bounded at 10 s; invokeAndParse's keeps 30 s", async () => {
+Deno.test("G1: startLead's hc run is bounded at 10 s; invokeAndParse's at its turn's time left (M2)", async () => {
   assertEquals(hcTimeoutMs(["run", "--bg"], undefined, 60), 30_000);
   assertEquals(hcTimeoutMs(["get", "t1"], undefined, 60), 30_000);
   assertEquals(hcTimeoutMs(["wait", "t1"], undefined, 60), 90_000);
@@ -2992,7 +3056,12 @@ Deno.test("G1: only startLead's hc run is bounded at 10 s; invokeAndParse's keep
   await assertRejects(() =>
     invokeAndParse({ prompt: "p", tags: {} }, settings(dir), deps(dir, { hc }))
   );
-  assertEquals(timeouts[0], ["run", undefined]);
+  // deps() gives the turn 2000 ms in all.
+  assertEquals(timeouts[0][0], "run");
+  assert(
+    timeouts[0][1]! > 0 && timeouts[0][1]! <= 2000,
+    String(timeouts[0][1]),
+  );
 });
 
 Deno.test("startLead writes a result its schema accepts", async () => {
