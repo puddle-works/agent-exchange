@@ -2,8 +2,8 @@
 
 ## Status
 
-Proposed (2026-12-24), for agent-exchange 2026.12.24.1. It becomes accepted when
-Mark approves publishing that version. It answers issues
+Accepted (2026-12-24). Built in agent-exchange 2026.12.24.1 (commit d6da0f8) and
+carried into 2026.12.24.2; neither is published yet. It answers issues
 [#8](https://github.com/puddle-works/agent-exchange/issues/8),
 [#9](https://github.com/puddle-works/agent-exchange/issues/9),
 [#10](https://github.com/puddle-works/agent-exchange/issues/10) and

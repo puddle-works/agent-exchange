@@ -333,13 +333,15 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   `agreed` or `building`, or not in Capture, gets the whenEmpty line with its
   number and nothing is done. A `building` request with no handoff here is
   refused, naming the request, unless `allowBuilding` is true (it is false by
-  default, and the recipes don't pass it). Otherwise, at Capture's latest agreed
-  version V, in order, each step only if it is still needed: hand it (`run`'s
-  hand, the spec and `syn.md` in one commit), claim the handoff (`syn-ack.md`,
-  its own commit), and run `startLead`'s lead step below with the requests
-  already read (the lead record in its own commit, and the tab). A closed
-  handoff starts nothing. It needs `leadTemplate` and `leadCwd`, and refuses
-  before reading anything without them.
+  default, and the recipes don't pass it;
+  [ADR-0004](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0004-who-builds-and-when-a-turn-ends.md)).
+  Otherwise, at Capture's latest agreed version V, in order, each step only if
+  it is still needed: hand it (`run`'s hand, the spec and `syn.md` in one
+  commit), claim the handoff (`syn-ack.md`, its own commit), and run
+  `startLead`'s lead step below with the requests already read (the lead record
+  in its own commit, and the tab). A closed handoff starts nothing. It needs
+  `leadTemplate` and `leadCwd`, and refuses before reading anything without
+  them.
 - `startLead(number)`, a lead on a claimed handoff on its own. It takes the
   highest version of `workspaces/factory/in/from-<sender>/request-<N>-v<V>/`,
   whatever its state, and starts nothing, saying why, when:

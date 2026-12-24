@@ -2149,7 +2149,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.24.1",
+  version: "2026.12.24.2",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -2192,6 +2192,12 @@ export const model = {
       toVersion: "2026.12.24.1",
       description:
         "startLead bounds its hc ls and hc get at 3 s, shares one 3 s deadline across the tab step, and never leaves a lead record naming a lead it ended. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.2",
+      description:
+        "handAndStartLead refuses a request another builder is building unless allowBuilding is passed, and invokeAndParse fails a reply first seen after its deadline. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
