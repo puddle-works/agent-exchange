@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.24.2",
+  "reviewedAt": "2026-12-24T11:01:28Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git-history-secrets 2026.12.17.2 run e882a93c-3ee9-4b58-ab80-6d3382492d88 on a full clone (34 refs incl. every branch and pull head, matching ls-remote; 62 commits, not shallow/partial): clean, 0 findings. Match-only scans of the dry runs, probes and ghs outputs found 0 copies of the sign-in values."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "New answers name the request and the override (#23), the late reply ('gave no reply in time' plus the last screen lines, #20.6) and the held job and claim id (claimKey). No body text in list summaries (checked on real swamp: 0 matches of the planted body)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "F1 closed: write-back only when checkout fails (REV-R2b/c hook-refuses rerun on 3b811ad: lead kept, HEAD and worktree name t9, clean). F2 closed: fallback re-checks recordedBy and removes only when not in HEAD (REV-R1: lead kept, clean). Late-reply rule throws before any parse or recordVerdict, both paths (A7, A18 killed; probe P2). The lead-commits-then-edits edge (REV-R4) kills the lead and keeps the committed record; that behaviour predates the delta; N1's corrected documentation now describes it truthfully."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "N3 and N4 fixed. 136/136 pass offline (unshare -rn) with the Makefile/CI permissions; check, lint clean; fmt --check clean on the 5 changed files. My mutants on 3b811ad: B1-B6 (each of the six new 3 s bounds reverted) and B7 (claimKey lookup ignores the queue, my A16 from 7785cb4) all killed. B8 (drop N4's cleanup) fails no test but leaves exactly 2 files; with the cleanup a run leaves 0. F1/F2 race probes REV-R1, R2, R2b/c, R3, R4, R4b rerun: unchanged from 7785cb4. The tests' stand-in stores do not refuse 'latest' (pre-existing; no package name is 'latest')."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "claimKey: a retry by the same login with the same key returns the held job (killed A11, A15; real swamp: bob K1 twice gets T2 both times); another login with that key gets nothing of bob's (real swamp: mallory 'Nothing to claim'); a lapsed claim is not found by its key. Race probes REV-R1, R2, R2b/c, R3 all keep a healthy lead and leave the exchange clean. #23 refuses a building request this exchange hasn't handed (A5 killed) and still resumes one it handed."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "New arguments: allowBuilding (default false, recipes don't pass it), claimKey (optional, ''/0/'0' unset), full (default false), wallTimeoutMs 1000..3600000 (A9 killed). list's default answer changes to summaries; README and ADR-0004 say callers that need bodies pass full=true. Method arguments accept swamp's injected settings (stale trial ran every method)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "issue",
+      "note": "Low (M2), open: deferred to 2026.12.24.3 by design; unchanged at e9fb95b. N2 fixed: the no-reply-file read, dialog/error/blocked reads and the final kill/rm are bounded at 3 s (slow-hc probe: read 3002/3000, kill 3001/3000, rm 3001/3000). With a fast hc behaviour is unchanged (136 tests; dialog/error/blocked reads only feed error text and the turn throws either way, so no verdict can change). M2: a slow-but-healthy hc read (4 s) with a valid reply on screen now fails the turn with 'its screen holds no JSON', because screen() (agent_exchange.ts:1198) turns a timed-out read (exit 143) into empty text. Fail-closed (no verdict committed, Capture asks again), but the text is false. Fix (S): have the read report its failure, e.g. 'couldn't read its screen (hc read exit 143)'. Temp dir removed in finally; no manual timers."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "M1 fixed at e9fb95b (README.md only, one sentence): README:323-324 now says a turn 'usually ends a few seconds late at most; up to about 35 s late if hc itself hangs', which matches my 3b811ad slow-hc measurements (hanging hc wait 11 s late, hanging hc run 35 s late). N1 fixed at 3b811ad: ADR-0003 and the README describe the commit-then-edit case as my REV-R4/R4b probes show. ADR-0002/0003/0004 keep Status, Context, Decision, Consequences."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Strict zod objects unchanged; new fields typed and bounded (claimKey 1..200, wallTimeoutMs 1 s..1 h, full boolean with 'true'/'false' preprocess). ClaimSchema.key defaults to null so jobs saved by 2026.12.23.1 parse (real swamp trial)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "No new stored data kinds; job and result retention (last 20 copies) unchanged and now stated in the README."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "na",
+      "note": "No new resource kinds; the queue's open/claim/heartbeat/close/list set is unchanged."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "startLead and handAndStartLead still refuse without leadTemplate/leadCwd before any hc call (real swamp stale trial: fake hc log empty). #23's refusal comes before any write."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "No change to instance or terminal naming; resource names are result, response, job-<uuid>, result-<method>; none is reserved."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Writes only through writeResource and the exchange's git; list summaries omit body, meta and result (A12 killed; real swamp: 0 matches of the planted body without full, 2 with full=true). New git calls cat-file -e (read-only) and the d6da0f8 fallback add/commit/rm; AX-HOOK (no global/system config cut, no hooksPath pin) remains out of scope and only the fallback commit is a new hook-firing call."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Both types go to 2026.12.24.2 with identity upgradeAttributes; 3b811ad changes no schema, setting or upgrade, so the stale-instance trial from 7785cb4 carries over. Real swamp (on 7785cb4): an agent-exchange instance and a queue instance created by 2026.12.23.1 code, with two jobs and one claim saved by it, upgraded to 2026.12.24.2 on the reviewed code; list read the old jobs (claim key null), claimKey claims worked, startLead/handAndStartLead refused with the settings fix message before any hc call. No setting became required."
+    }
+  ]
+}
