@@ -1272,7 +1272,7 @@ export async function invokeAndParse(
       throw new Error(
         `The agent ${terminal} is waiting at a dialog before its first message (${
           first.reason ?? "no reason given"
-        }):\n${lastLines(await screen(deps, terminal))}`,
+        }):\n${lastLines(await screen(deps, terminal, 0, AFTER_START_MS))}`,
       );
     }
     let raw = await readReply(file);
@@ -1289,7 +1289,7 @@ export async function invokeAndParse(
       if (waited.status === "error") {
         throw new Error(
           `The agent ${terminal} reported an error:\n${
-            lastLines(await screen(deps, terminal))
+            lastLines(await screen(deps, terminal, 0, AFTER_START_MS))
           }`,
         );
       }
@@ -1299,7 +1299,7 @@ export async function invokeAndParse(
       if (status === "blocked") {
         throw new Error(
           `The agent ${terminal} is waiting at a prompt:\n${
-            lastLines(await screen(deps, terminal))
+            lastLines(await screen(deps, terminal, 0, AFTER_START_MS))
           }`,
         );
       }
@@ -1321,7 +1321,7 @@ export async function invokeAndParse(
     if (raw !== null) {
       parsed = parseReply(raw);
     } else {
-      const history = await screen(deps, terminal, 2000);
+      const history = await screen(deps, terminal, 2000, AFTER_START_MS);
       if (Date.now() >= deadline) {
         throw new Error(
           `The agent ${terminal} gave no reply in time:\n${lastLines(history)}`,
@@ -1374,8 +1374,8 @@ export async function invokeAndParse(
     }
     return response;
   } finally {
-    await deps.hc(["kill", terminal, "--json"]);
-    await deps.hc(["rm", terminal, "--json"]);
+    await deps.hc(["kill", terminal, "--json"], LOOK_MS);
+    await deps.hc(["rm", terminal, "--json"], LOOK_MS);
     await Deno.remove(tmp, { recursive: true }).catch(() => {});
   }
 }

@@ -1,4 +1,4 @@
-# 0003: startLead bounds every call, and never leaves an uncommitted record naming a lead it ended
+# 0003: startLead bounds every call, and leaves no record of its own naming a lead it ended
 
 ## Status
 
@@ -50,9 +50,12 @@ changes.
   too, `startLead` checks once more whether the lead has committed the record
   itself, and keeps the lead if so. Otherwise the lead is ended and the record
   is unstaged and removed, but only if it isn't in `HEAD`, so a committed record
-  is never deleted. If the lead committed its record and then changed it again,
-  that committed record stays, naming the ended lead; the next `startLead` finds
-  it not live and replaces it. A record naming another terminal is left alone.
+  is never deleted. One case is left as it was at 2026.12.23.1: if the lead
+  commits its record and then changes it again before `startLead`'s fallback
+  commit fails, the lead is ended although `HEAD` names it, its change stays
+  uncommitted, and the next `startLead` refuses ("has changes that aren't
+  committed") until the owner commits or removes that change. Nothing is lost,
+  and no second lead starts. A record naming another terminal is left alone.
 - `hc kill` and `hc rm`, when a lead is ended, are bounded at 3 s each.
 
 ## Consequences
@@ -63,6 +66,7 @@ changes.
   `startLead` refuse ("Can't tell whether … is live") instead of waiting. Run
   the phrase again once hc answers.
 - After a failed record commit, the exchange is left as it was even with a stuck
-  `index.lock`, so the next `startLead` can run.
+  `index.lock`, so the next `startLead` can run, except in the case above where
+  the lead itself left an uncommitted change to its record.
 - The tests cover each case with a fake git, hc and herdr-app and a fake clock;
   none needs Herdr or a Mac.

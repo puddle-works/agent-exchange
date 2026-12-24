@@ -59,10 +59,14 @@ async function sh(dir: string, ...args: string[]): Promise<string> {
 }
 
 /** A temp exchange with its own git identity and one first commit. */
-/** Every test exchange, removed when the test run ends (#20 item 5). */
+/**
+ * Every test exchange and build-result file, removed when the test run ends
+ * (#20 item 5, N4). Newest first, since a file's path may go through an
+ * exchange folder.
+ */
 const exchanges: string[] = [];
 globalThis.addEventListener("unload", () => {
-  for (const dir of exchanges) {
+  for (const dir of exchanges.toReversed()) {
     try {
       Deno.removeSync(dir, { recursive: true });
     } catch { /* already gone */ }
@@ -319,6 +323,7 @@ Deno.test("R2: open, claim and close each commit one record and leave the exchan
   assertEquals(await count(dir), 3);
 
   const result = `${dir}/../build-result-${crypto.randomUUID()}.json`;
+  exchanges.push(result); // N4: removed when the run ends.
   await Deno.writeTextFile(result, "{}");
   const closed = await close(
     { to: "factory", handoff: "h1", buildResult: result },
@@ -805,6 +810,7 @@ Deno.test("R7: close writes ack.md with the build result's path", async () => {
   const { swamp } = capture([R42]);
   await run({ number: 0 }, settings(dir), deps(dir, { swamp }));
   const result = await Deno.makeTempFile({ suffix: ".build-result.json" });
+  exchanges.push(result); // N4: removed when the run ends.
   const { items, text } = await close(
     { to: "factory", handoff: "request-42-v2", buildResult: result },
     settings(dir),
@@ -1181,6 +1187,44 @@ Deno.test("#20.6: a reply first seen after the deadline fails the turn, and no v
   const reads = late.bounds.filter((b) => b[0] === "read");
   assert(reads.length > 0);
   for (const r of reads) assertEquals(r[2], 3000);
+});
+
+Deno.test("N2: with no reply file, the screen read and the final hc kill and rm are bounded at 3 s", async () => {
+  const dir = await exchange();
+  const { hc, bounds } = boundHc(fakeHc({ screen: '{"verdict":"ready"}' }).hc);
+  const answer = await invokeAndParse(
+    { prompt: "p", tags: {} },
+    settings(dir),
+    deps(dir, { hc }),
+  );
+  assertEquals(answer.parsedResponse, { verdict: "ready" });
+  const of = (verb: string) =>
+    bounds.filter((b) => b[0] === verb).map((b) => b[2]);
+  assertEquals(of("read"), [3000]);
+  assertEquals(of("kill"), [3000]);
+  assertEquals(of("rm"), [3000]);
+
+  // A turn that fails at a dialog, an error or a prompt reads its screen
+  // within 3 s too.
+  const stuck = { ...DONE, ended: false, reason: "status" };
+  const cases: Array<[string, HcScript]> = [
+    ["dialog", { run: { address: "t9", first_message: { sent: false } } }],
+    ["error", { waits: [{ ...stuck, status: "error" }] }],
+    ["blocked", { waits: [{ ...stuck, status: "blocked" }] }],
+  ];
+  for (const [name, script] of cases) {
+    const failing = boundHc(fakeHc(script).hc);
+    await assertRejects(() =>
+      invokeAndParse(
+        { prompt: "p", tags: {} },
+        settings(dir),
+        deps(dir, { hc: failing.hc }),
+      )
+    );
+    const reads = failing.bounds.filter((b) => b[0] === "read");
+    assert(reads.length > 0, name);
+    for (const r of reads) assertEquals(r[2], 3000, name);
+  }
 });
 
 Deno.test("#20.4: the README links only to files the package ships, or to GitHub", async () => {

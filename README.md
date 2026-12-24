@@ -319,7 +319,8 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   out, whether or not it has finished, and a reply first seen after it, in the
   reply file or on the screen, fails the turn: no verdict is committed from it.
   Each `hc wait` is bounded at its own `--timeout` plus 5 s, and the screen read
-  after the limit at 3 s, so a turn ends at most a few seconds late.
+  after the limit at 3 s, and when the agent is ended its `hc kill` and `hc rm`
+  get 3 s each, so a turn ends at most a few seconds late.
 
   With a reviewer template (its name holds `reviewer`) it also commits a verdict
   file. **The verdict mapping:** a reply whose `verdict` is `ready`,
@@ -397,7 +398,11 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   git, or gets its old text back when git can't restore it (a stuck
   `index.lock`), and a record the lead wrote naming itself, never committed, is
   removed. If the lead commits its own record meanwhile, that counts as recorded
-  and the lead is kept. Either way the answer says nothing was started.
+  and the lead is kept. Either way the answer says nothing was started. One case
+  stays as before: if the lead commits its record and then changes it again, the
+  lead is ended, its change stays uncommitted, and the next phrase refuses ("has
+  changes that aren't committed") until you commit or remove that change in the
+  exchange.
 
   **A lead waiting at a dialog.** When `hc` reports the first message as not
   sent (for example, Claude Code's folder-trust prompt in a folder it hasn't

@@ -857,3 +857,19 @@ Deno.test("#24: a job saved by 2026.12.23.1, whose claim has no key, still reads
   });
   assertEquals(read[0].claim!.key, null);
 });
+
+Deno.test("N3: one claimKey in two queues is two claims", () => {
+  const newId = ids();
+  let jobs = opened("factory", "a", at(0), newId);
+  jobs = opened("review", "b", at(1), newId, jobs);
+  jobs = store(jobs, claimed(jobs, "user:amp", at(10), newId, "k").changed);
+  const other = claim(
+    jobs,
+    ClaimArgsSchema.parse({ by: "user:amp", queue: "review", claimKey: "k" }),
+    at(20),
+    newId,
+  );
+  assertEquals(other.changed.length, 1);
+  assertEquals(other.items[0].title, "b");
+  assertEquals(other.items[0].queue, "review");
+});
