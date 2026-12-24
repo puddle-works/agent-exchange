@@ -31,6 +31,7 @@ import {
   list,
   model,
   open,
+  REFUSED,
   ResponseSchema,
   ResultSchema,
   run,
@@ -2781,6 +2782,41 @@ Deno.test("F2: a record in HEAD is never deleted, even when the lead has changed
   assertEquals(await porcelain(dir), ` M ${RECORD(42, 1)}\n`);
 });
 
+Deno.test("R3: when git is refused while the fallback checks HEAD, the lead's record is left in place", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc, calls } = leadHc({
+    onRun: async () => {
+      await Deno.mkdir(`${dir}/workspaces/factory/out/factory`, {
+        recursive: true,
+      });
+      await Deno.writeTextFile(
+        `${dir}/${RECORD(42, 1)}`,
+        "terminal: t9\nClaude Code lead, now, brief x\n",
+      );
+    },
+  });
+  const real = realGit(dir);
+  const git: Exec = (args) =>
+    args[0] === "commit"
+      ? Promise.resolve({ code: 1, stdout: "", stderr: "commit failed" })
+      : args[0] === "cat-file"
+      ? Promise.resolve({
+        code: REFUSED,
+        stdout: "",
+        stderr: "hooks of its own",
+      })
+      : real(args);
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { git, hc, swamp, sleep: () => Promise.resolve() }),
+  );
+  assertEquals(calls.filter((c) => c[0] === "kill").length, 1);
+  assertEquals(await exists(`${dir}/${RECORD(42, 1)}`), true);
+});
+
 Deno.test("F3: when the fallback's add works but its commit fails, the lead's record is unstaged and removed", async () => {
   const dir = await exchange();
   await leadHandoff(dir, 42, 1, "claimed");
@@ -2943,6 +2979,93 @@ Deno.test("#16: when hc can't tell whether a lead is live, nothing is cancelled"
     "Can't tell",
   );
   assertEquals(await head(dir), before);
+});
+
+Deno.test("#16 C7: when hc can't tell after the kill whether the lead ended, it isn't counted as stopped", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const before = await head(dir);
+  let killed = false;
+  const { hc } = leadHc({
+    get: (t) =>
+      killed
+        ? { code: 1, stdout: "", stderr: "hc server not running" }
+        : terminalAt(t, ["claude"]),
+    kill: () => {
+      killed = true;
+      return ok({});
+    },
+  });
+  const e = await assertRejects(
+    () =>
+      cancel(
+        cancelArgs({ stopLead: true }),
+        leadSettings(dir),
+        deps(dir, { hc }),
+      ),
+    Error,
+    "nothing was cancelled",
+  );
+  assertEquals(e.message.includes("stopped"), false, e.message);
+  assertEquals(await head(dir), before);
+  assertEquals(await exists(`${dir}/${CANCEL(42, 1)}`), false);
+});
+
+Deno.test("#16 R1: when cancel.md can't be committed after stopLead ended the lead, the error names the stopped lead", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const before = await head(dir);
+  let ended = false;
+  const { hc } = leadHc({
+    get: (t) => ended ? NOT_FOUND : terminalAt(t, ["claude"]),
+    kill: () => {
+      ended = true;
+      return ok({});
+    },
+  });
+  const e = await assertRejects(
+    () =>
+      cancel(
+        cancelArgs({ stopLead: true }),
+        leadSettings(dir),
+        deps(dir, { hc, git: lockedGit(dir) }),
+      ),
+    Error,
+    "The lead t7 was stopped",
+  );
+  assertStringIncludes(e.message, "index.lock");
+  assertStringIncludes(e.message, "isn't recorded");
+  assertEquals(await head(dir), before);
+  assertEquals(await exists(`${dir}/${CANCEL(42, 1)}`), false);
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("R3: a record is left in place when git is refused while checking whether it is in HEAD", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const real = realGit(dir);
+  const git: Exec = (args) =>
+    args[0] === "commit"
+      ? Promise.resolve({ code: 1, stdout: "", stderr: "commit failed" })
+      : args[0] === "cat-file"
+      ? Promise.resolve({
+        code: REFUSED,
+        stdout: "",
+        stderr: "hooks of its own",
+      })
+      : real(args);
+  const { hc } = leadHc();
+  const e = await assertRejects(
+    () => cancel(cancelArgs(), leadSettings(dir), deps(dir, { hc, git })),
+    Error,
+    "left in place",
+  );
+  assertStringIncludes(e.message, CANCEL(42, 1));
+  assertEquals(await exists(`${dir}/${CANCEL(42, 1)}`), true);
+  // No lead was live, so the error doesn't claim one was stopped.
+  assertEquals(e.message.includes("was stopped"), false, e.message);
 });
 
 Deno.test("#16: cancelling again is safe; a closed handoff can't be cancelled", async () => {

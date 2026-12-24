@@ -111,16 +111,21 @@ already set in the environment win. No `--author` is forced, even when
 puddlerouter runs a phrase inside a Claude Code session. The tool acts for its
 user, so it commits as them.
 
-**Git runs without your global settings, and never runs hooks.** Every git call
-in the exchange runs with your global and system git config cut off
+**Git runs without your global settings, and runs no hooks.** Every git call in
+the exchange runs with your global and system git config cut off
 (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, and no config passed in
-the environment) and with hooks switched off (`core.hooksPath=/dev/null`), so a
-hook set up anywhere else on the machine can't run when a phrase commits. If the
-exchange has hooks of its own (a `hook.*` setting or `core.hooksPath` in its
-config, or a hook script in `.git/hooks` other than git's `.sample` files),
-agent-exchange refuses to run git there and says why; remove them. Settings in
-the exchange's own config still apply. What is cut, from your global and system
-config only:
+the environment) and with hooks and the file-system monitor switched off
+(`core.hooksPath=/dev/null`, `core.fsmonitor=false`), so a hook set up anywhere
+else on the machine can't run when a phrase commits. If the exchange has hooks
+of its own (a `hook.*` setting or `core.hooksPath` in its config, or a hook
+script in `.git/hooks` other than git's `.sample` files), agent-exchange refuses
+to run git there and says why; remove them. A refused call exits with code 125,
+which git itself doesn't use. Other settings in the exchange's own config still
+apply, and some of them run commands: a `filter.<name>.clean`, `smudge` or
+`process` command that the exchange's `.gitattributes` names runs on `git add`
+and checkout. An exchange set up by agent-exchange has none, so anyone who can
+edit its `.git/config` can already change how it works. What is cut, from your
+global and system config only:
 
 - `safe.directory`: an exchange owned by another user is refused by git.
 - commit signing (`commit.gpgsign`, `gpg.*`): exchange commits aren't signed
@@ -333,11 +338,13 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   `startLead` does. A live lead stops the cancel, and nothing is written, unless
   `stopLead` is true: then the lead is ended (`hc kill`, `hc rm`) and checked
   again, and if it is still live, or `hc` can't tell, nothing is cancelled. The
-  answer says whether a lead was found and whether it was stopped. After a
-  cancel, `claim` refuses, `list` and pick-up skip it, and `startLead` and
-  `handAndStartLead` start nothing on it. Cancelling a cancelled handoff again
-  changes nothing and answers with the first reason; a closed handoff, whose
-  build is recorded, is refused
+  answer says whether a lead was found and whether it was stopped. If the lead
+  was stopped but `cancel.md` can't be committed, the error says the lead was
+  stopped and that the cancel isn't recorded; cancelling again records it, with
+  `lead: none found`. After a cancel, `claim` refuses, `list` and pick-up skip
+  it, and `startLead` and `handAndStartLead` start nothing on it. Cancelling a
+  cancelled handoff again changes nothing and answers with the first reason; a
+  closed handoff, whose build is recorded, is refused
   ([ADR-0006](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0006-cancel-a-handoff.md)).
 - `list(to)`: the open handoffs for `to` (a `syn.md` and no `syn-ack.md`), from
   any sender, newest first by the commit that added the `syn.md`.

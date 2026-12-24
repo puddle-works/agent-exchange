@@ -22,11 +22,17 @@ config also drops the user's name and email, which the exchange's commits need.
 
 - Every git call runs with `GIT_CONFIG_GLOBAL=/dev/null`,
   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_COUNT=0`, an empty
-  `GIT_CONFIG_PARAMETERS` and `-c core.hooksPath=/dev/null`.
+  `GIT_CONFIG_PARAMETERS`, `-c core.hooksPath=/dev/null` and
+  `-c core.fsmonitor=false`. git's docs call `core.fsmonitor` a hook, and the
+  exchange's own value would otherwise run on `git status` (review R2 at
+  9e83599).
 - Before each call, the exchange's own config is read with the same cut. A
   `hook.*` setting or a `core.hooksPath` there, or an executable file in its
   hooks folder other than git's `.sample` files, refuses the call with a message
-  naming it. A config that can't be read refuses too.
+  naming it. A config that can't be read refuses too. A refused call exits with
+  code 125, which git doesn't use, so a caller such as
+  `git cat-file -e HEAD:<path>` can't read a refusal as "not in HEAD"; record
+  clean-up leaves such a file in place and says so (review R3).
 - `user.name` and `user.email` are read once per run from the real config,
   includes and `includeIf` too, before the cut, and passed back as
   `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and
@@ -47,3 +53,13 @@ config also drops the user's name and email, which the exchange's commits need.
   and filters no longer apply in the exchange. The exchange has no remote, so
   only `safe.directory` and signing could matter; the README says how.
 - Each git call costs one more read-only `git config` call and one folder read.
+- The check runs before each call, not inside it. A `hook.*` setting added to
+  the exchange's config between the check and the call runs once; the next call
+  refuses. A hook script added to the hooks folder in that window doesn't run,
+  because of the `core.hooksPath` pin. Closing the window would need git to
+  ignore config-defined hooks, which it has no switch for. Only someone who can
+  already edit the exchange's `.git/config` can use it.
+- The exchange's own `filter.<name>` commands still run on `git add` and
+  checkout when its `.gitattributes` names them. They are part of the exchange's
+  own config, which is trusted as the exchange's other settings are; the README
+  names them.

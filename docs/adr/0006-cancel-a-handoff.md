@@ -37,6 +37,11 @@ it stopped the lead when it didn't.
   separate from a finished build.
 - A lead is never ended without the owner asking, and the answer always says
   whether one was found and whether it was stopped.
+- If `stopLead` ended the lead but `cancel.md` can't be committed, such as when
+  `index.lock` is stuck, the error names the stopped lead and says the cancel
+  isn't recorded. Cancelling again records it with `lead: none found`, because
+  the lead has already ended (review R1 at 9e83599). If `hc` can't tell after
+  the kill whether the lead ended, nothing is cancelled and the error says so.
 - After `stopLead`, the lead record still names the ended terminal. Nothing
   reads it again, because the handoff is cancelled.
 - A new version of the request is handed as a new handoff, as before.

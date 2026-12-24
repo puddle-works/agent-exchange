@@ -342,6 +342,11 @@ const CUT_CONFIG: Record<string, string> = {
   GIT_CONFIG_COUNT: "0",
   GIT_CONFIG_PARAMETERS: "",
 };
+/**
+ * The exit code of a call the exchange's git refuses, unused by git itself, so
+ * a caller can tell a refusal from git's own answer (R3).
+ */
+export const REFUSED = 125;
 const IDENTITY_ENV: Array<[string, "user.name" | "user.email"]> = [
   ["GIT_AUTHOR_NAME", "user.name"],
   ["GIT_COMMITTER_NAME", "user.name"],
@@ -369,7 +374,9 @@ export function exchangeGit(dir: string, gitBin = "git"): Exec {
       [
         "-C",
         dir,
-        ...(pin ? ["-c", "core.hooksPath=/dev/null"] : []),
+        ...(pin
+          ? ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false"]
+          : []),
         ...args,
       ],
       ms,
@@ -405,10 +412,10 @@ export function exchangeGit(dir: string, gitBin = "git"): Exec {
       GIT_TIMEOUT_MS,
     ).then((out) => out.code === 0 ? `${out.stdout.trim()}/hooks` : null);
   const refused = (why: string) => ({
-    code: 1,
+    code: REFUSED,
     stdout: "",
     stderr:
-      `The exchange ${dir} has hooks of its own (${why}), so agent-exchange doesn't run git there. Remove them from the exchange; agent-exchange never runs hooks.`,
+      `The exchange ${dir} has hooks of its own (${why}), so agent-exchange doesn't run git there. Remove them from the exchange; agent-exchange runs no hooks.`,
   });
   return async (args, timeoutMs) => {
     const config = await cut(
@@ -431,6 +438,7 @@ export function exchangeGit(dir: string, gitBin = "git"): Exec {
     if (config.code !== 1 && config.code !== 0) {
       return {
         ...config,
+        code: REFUSED,
         stderr: `Can't tell whether the exchange ${dir} has hooks: ${
           (config.stderr || config.stdout).trim().slice(0, 300)
         }`,
@@ -596,9 +604,15 @@ async function commitRecords(
     await git(deps, ["commit", "-q", "-m", message, "--", ...paths]);
     return (await git(deps, ["rev-parse", "HEAD"])).trim();
   } catch (e) {
+    const left: string[] = [];
     for (const path of made) {
       const inHead = await deps.git(["cat-file", "-e", `HEAD:${path}`]);
       if (inHead.code === 0) continue;
+      // A refusal isn't "not in HEAD": the file may be committed, so keep it.
+      if (inHead.code === REFUSED) {
+        left.push(path);
+        continue;
+      }
       await deps.git(["rm", "--cached", "-q", "--ignore-unmatch", "--", path]);
       await Deno.remove(`${dir}/${path}`).catch(() => {});
     }
@@ -606,6 +620,13 @@ async function commitRecords(
       await Deno.remove(sub).catch(() => {});
     }
     const why = e instanceof Error ? e.message : String(e);
+    if (left.length) {
+      throw new Error(
+        `The exchange commit failed: ${why}. git was refused while checking whether ${
+          left.join(", ")
+        } is committed, so it was left in place; check it with git status in the exchange.`,
+      );
+    }
     throw new Error(
       `The exchange commit failed, so nothing was recorded: ${why}`,
     );
@@ -819,8 +840,11 @@ export async function cancel(
     let still: boolean;
     try {
       still = await isLive(deps, t);
-    } catch {
-      still = true;
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      throw new Error(
+        `hc kill ${t} ran, but hc can't tell whether the lead ended (${why}), so nothing was cancelled. Check it with hc get ${t} and cancel again.`,
+      );
     }
     if (still) {
       throw new Error(
@@ -829,16 +853,28 @@ export async function cancel(
     }
   }
   const lead = live.length ? `${live.join(", ")} stopped` : "none found";
-  const commit = await commitRecords(
-    dir,
-    deps,
-    [{
-      path: `${path}/cancel.md`,
-      text:
-        `cancelled, ${deps.now().toISOString()}\n\nreason: ${reason}\nlead: ${lead}\n`,
-    }],
-    `${recipient}: cancel ${name} from ${from}`,
-  );
+  let commit: string;
+  try {
+    commit = await commitRecords(
+      dir,
+      deps,
+      [{
+        path: `${path}/cancel.md`,
+        text:
+          `cancelled, ${deps.now().toISOString()}\n\nreason: ${reason}\nlead: ${lead}\n`,
+      }],
+      `${recipient}: cancel ${name} from ${from}`,
+    );
+  } catch (e) {
+    if (!live.length) throw e;
+    // R1: the stop happened, so say so; a retry finds no live lead.
+    const why = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `The lead ${
+        live.join(", ")
+      } was stopped, but the cancel isn't recorded: ${why}. Cancel again once the exchange can commit; it will record "lead: none found", because the lead has already ended.`,
+    );
+  }
   return {
     items: [{ to: recipient, from, name, path, state: "cancelled", commit }],
     text: `Cancelled ${path}: ${reason} (exchange commit ${
@@ -1885,7 +1921,9 @@ async function writtenBy(
  * committed are retried, and a record already committed naming this lead
  * counts as recorded. A record the lead wrote but still hasn't committed after
  * the retries is committed here; if that fails too, the record is removed, so
- * none is left naming a lead that is about to be ended.
+ * none is left naming a lead that is about to be ended. When git is refused
+ * while checking whether the record is in HEAD, it may be committed, so it is
+ * left in place (R3); it names an ended terminal, which nothing treats as live.
  */
 async function commitLeadRecord(
   dir: string,
@@ -1925,7 +1963,7 @@ async function commitLeadRecord(
             "-e",
             `HEAD:${record.path}`,
           ]);
-          if (inHead.code !== 0) {
+          if (inHead.code !== 0 && inHead.code !== REFUSED) {
             await deps.git([
               "rm",
               "--cached",

@@ -14,7 +14,12 @@ import {
   assertEquals,
   assertStringIncludes,
 } from "jsr:@std/assert@1.0.19";
-import { behaviour, exchangeGit, type GlobalArgs } from "./agent_exchange.ts";
+import {
+  behaviour,
+  exchangeGit,
+  type GlobalArgs,
+  REFUSED,
+} from "./agent_exchange.ts";
 
 /**
  * The git these tests run: TEST_GIT, else the one on PATH. Config-defined
@@ -88,9 +93,16 @@ async function world(
     `${home}/system.gitconfig`,
     `[hook "sys"]\n\tcommand = touch ${home}/system-hook-ran\n\tevent = pre-commit\n`,
   );
-  canaries.push(`${home}/system-hook-ran`, `${home}/env-hook-ran`);
+  canaries.push(
+    `${home}/system-hook-ran`,
+    `${home}/env-hook-ran`,
+    `${home}/param-hook-ran`,
+  );
   const planted: Record<string, string> = {
     GIT_CONFIG_SYSTEM: `${home}/system.gitconfig`,
+    // What `git -c` passes to the gits it runs (R4, mutant H4).
+    GIT_CONFIG_PARAMETERS:
+      `'hook.paramhook.command'='touch ${home}/param-hook-ran' 'hook.paramhook.event'='pre-commit'`,
     GIT_CONFIG_COUNT: "2",
     GIT_CONFIG_KEY_0: "hook.envhook.command",
     GIT_CONFIG_VALUE_0: `touch ${home}/env-hook-ran`,
@@ -252,5 +264,74 @@ Deno.test("AX-HOOK: the behavior's own git is the cut one", async () => {
     assert(out.code !== 0);
     assertStringIncludes(out.stderr, "hooks of its own");
     assertEquals(await exists(`${home}/own-ran`), false);
+  });
+});
+
+/** A script that records it ran; git runs it as an fsmonitor hook. */
+async function monitor(path: string, ran: string) {
+  await Deno.writeTextFile(path, `#!/bin/sh\ntouch ${ran}\nexit 1\n`);
+  await Deno.chmod(path, 0o755);
+}
+
+Deno.test("AX-HOOK: the exchange's own core.fsmonitor doesn't run on git status (R2)", async () => {
+  await world(async ({ dir, home }) => {
+    await monitor(`${home}/own-monitor`, `${home}/own-monitor-ran`);
+    await plain(dir, "config", "core.fsmonitor", `${home}/own-monitor`);
+    const out = await exchangeGit(dir, GIT)(["status", "--porcelain"]);
+    assertEquals(out.code, 0, out.stderr);
+    assertEquals(await exists(`${home}/own-monitor-ran`), false);
+    // Control: plain git runs it.
+    await plain(dir, "status", "--porcelain");
+    assert(await exists(`${home}/own-monitor-ran`));
+  });
+});
+
+Deno.test("AX-HOOK: git status runs no global post-index-change hook or fsmonitor (HOOKFIX c)", async () => {
+  await world(async ({ dir, home }) => {
+    await monitor(`${home}/monitor`, `${home}/monitor-ran`);
+    await Deno.writeTextFile(
+      `${home}/.gitconfig`,
+      `[hook "idx"]\n\tcommand = touch ${home}/index-hook-ran\n\tevent = post-index-change\n` +
+        `[core]\n\tfsmonitor = ${home}/monitor\n`,
+      { append: true },
+    );
+    const stale = async () => {
+      await Deno.writeTextFile(`${dir}/a.txt`, "a\n");
+      await Deno.utime(`${dir}/a.txt`, 1, 1);
+    };
+    await stale();
+    const out = await exchangeGit(dir, GIT)(["status", "--porcelain"]);
+    assertEquals(out.code, 0, out.stderr);
+    for (const c of ["index-hook-ran", "monitor-ran"]) {
+      assertEquals(await exists(`${home}/${c}`), false, c);
+    }
+    await stale();
+    await plain(dir, "status", "--porcelain");
+    for (const c of ["index-hook-ran", "monitor-ran"]) {
+      assert(await exists(`${home}/${c}`), `control: ${c}`);
+    }
+  });
+});
+
+Deno.test("AX-HOOK: an exchange whose config can't be read is refused, with its own exit code (R4 H11, R3)", async () => {
+  await world(async ({ dir, home }) => {
+    await Deno.writeTextFile(
+      `${dir}/.git/config`,
+      `[hook "mine"]\n\tcommand = touch ${home}/own-ran\n\tevent = pre-commit\n[[broken\n`,
+    );
+    const out = await exchangeGit(dir, GIT)(["commit", "-q", "-m", "x"]);
+    assertEquals(out.code, REFUSED, out.stderr);
+    assertStringIncludes(out.stderr, "Can't tell whether the exchange");
+    assertEquals(await exists(`${home}/own-ran`), false);
+  });
+});
+
+Deno.test("AX-HOOK: a refusal has its own exit code, so a caller can't read it as git's answer (R3)", async () => {
+  await world(async ({ dir, home }) => {
+    await plain(dir, "config", "hook.mine.command", `touch ${home}/own-ran`);
+    await plain(dir, "config", "hook.mine.event", "pre-commit");
+    const out = await exchangeGit(dir, GIT)(["cat-file", "-e", "HEAD:a.txt"]);
+    assertEquals(out.code, REFUSED);
+    assert(![0, 1, 128].includes(out.code), String(out.code));
   });
 });
