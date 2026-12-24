@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.24.3",
+  "reviewedAt": "2026-12-24T12:19:07Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "git-history-secrets 2026.12.17.2 run e0f1585a-b0ec-4a59-ab1f-9061cffea5f3 on a full clone of every branch, tag and pull ref (SHA set matches ls-remote, includes 9c457ae; 70 commits; not shallow/partial): clean, 0 findings. CI step unchanged since 9e83599 (pin matches kernel.org sha256sums.asc). Match-only scans of dry runs, probes and ghs outputs: 0 copies of the sign-in values."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Refusals name the exchange and the hook setting or file found; cancel answers name the reason, the commit and whether a lead was found or stopped (except R1 below); M2's 'its screen couldn't be read (hc read exited 143)' is now true (slow-hc probe S3)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "R1 fixed: after stopLead, a failed cancel.md commit now throws 'The lead t7 was stopped, but the cancel isn't recorded: ...' (my REV-C1 stuck index.lock rerun), and a retry records 'lead: none found' (REV-C3), as README:341-343 and ADR-0006 say. 'hc can't tell' after the kill throws and cancels nothing (C7 now killed). Mutant K5 (drop the R1 rethrow) killed. Cosmetic only: the message nests 'nothing was recorded' and ends 'exists..'."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "R4 fixed. 160/160 pass offline (unshare -rn, throwaway HOME, TEST_GIT=/opt/git/bin/git 2.55.0); check, lint clean; fmt --check clean on the 6 changed files; a run leaves 0 temp files. My H4, H11 and C7 from 9e83599 are now killed, and the new K1 (drop core.fsmonitor=false), K2 (REFUSED=1), K3/K4 (drop the two REFUSED keep-in-place branches), K5 (drop the R1 rethrow), K6 ('can't tell' keeps git's code) are killed: 9/9. git_cut_test.ts now has the HOOKFIX c git status case (global post-index-change hook and global fsmonitor). The tests' stand-in stores do not refuse 'latest' (pre-existing; no package name is 'latest')."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "cancel twice answers with the first cancel and changes nothing (real swamp: 'already cancelled ... Nothing was changed.'); a cancelled handoff refuses claim and lead start (real swamp and REV-C2). M2: hc run bounded at the time left (S3 killed); worst measured turn with every hc call hanging was 11 s late (README: about 15 s), a hanging hc run 6 s."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "New method cancel(to, handoff, reason 1..500, stopLead default false) and Item state 'cancelled'; existing methods unchanged; settings unchanged; swamp-injected settings accepted (real swamp ran every method)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "M2 (open low from rev-ax-e9fb95b) closed: readScreen reports failed reads; every screen read 3 s, hc run at time left, kill/rm 3 s. Slow-hc probe: S1 11 s late, S2 6 s, S5 (60 s wall) 11 s, S6 6 s; README's 'no more than about 15 s late' holds. Temp dir removed in finally; no manual timers; a run leaves 0 temp files."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "README 'runs no hooks' paragraph, the cancel paragraph, ADR-0005 (fsmonitor pin, exit 125, check-then-run window, filters) and ADR-0006 (R1 error, retry, can't-tell) all match what my probes and the code show. ADR-0005/0006 keep Status, Context, Decision, Consequences."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "CancelArgsSchema is a strict zod object with bounded reason; ItemSchema adds 'cancelled'; no other schema changes."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "na",
+      "note": "No new stored data kinds; cancel.md is a committed exchange record kept by design."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "#16 adds the missing terminal state for a handoff that ends without a build (cancel), alongside open/claim/close; repeat and closed cases are defined and tested."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Every exchange git call is preceded by the cut read-only 'git config --show-scope --get-regexp ^(hook\\..*|core\\.hookspath)$' refusal and a hooks-folder scan (H6-H9 killed); startLead/handAndStartLead still refuse without leadTemplate/leadCwd before any hc call (real swamp)."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "No change to instance or terminal naming; resource names unchanged (result, response, job-<uuid>, result-<method>); none reserved."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "R2 fixed: the pin adds -c core.fsmonitor=false; my probe H2 shows the exchange's own fsmonitor no longer runs on git status (it did at 9e83599), while its filter.x.clean still runs on add, which README:122-126 and ADR-0005 now say. R3 fixed as documentation plus exit code: probe H3 still runs a hook.* added between check and call once (ADR-0005 Consequences says exactly this) and the next call exits 125; both cat-file -e callers (agent_exchange.ts:609-615, :1961-1966) keep the file on 125; no caller or doc still treats exit 1 as a refusal. Global/system config, global hooks, global fsmonitor and caller-env GIT_CONFIG_PARAMETERS/COUNT still never run (probes H1, H4). Exit 125 is not used by git itself (git uses 1, 128, 129); fine."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "9c457ae changes no schema, setting or upgrade step, so the real-swamp stale-instance trial from 9e83599 carries over: agent-exchange to 2026.12.24.3 with identity upgradeAttributes; queue stays 2026.12.24.2. Real swamp, offline method runs: an instance created by 2026.12.23.1 code and one by 2026.12.24.2 code both upgraded to 2026.12.24.3 and ran open, cancel, cancel again, claim (refused: cancelled) and startLead (settings fix message, no hc run); a queue instance and job saved by 2026.12.23.1 code read and the claimKey retry returned the held job. No setting became required."
+    }
+  ]
+}
