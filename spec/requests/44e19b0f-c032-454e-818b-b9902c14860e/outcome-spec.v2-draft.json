@@ -1,0 +1,171 @@
+{
+  "format": "puddleworks.dev/outcome-spec/v1",
+  "request": {
+    "id": "44e19b0f-c032-454e-818b-b9902c14860e",
+    "title": "Hand work between Capture, Factory and herdr agents through the agent exchange",
+    "initialDescription": "I want to use the herdr agent exchange (the Git repo at ~/git/agent-exchange that the Nightwire Exchange panel shows) together with the Capture and Factory workflows, so that adversarial reviewers and workers can be spun up where needed, and so that work can be handed from Capture to Factory and Factory can pick up the last thing from Capture.\n\nWhat is wanted:\n1. A swamp behavior over the exchange and hc (herdr-core): open a handoff (syn.md), claim it (syn-ack.md), close it (ack.md), and list open handoffs for a recipient, newest first. Every record is committed to the exchange as it is written.\n2. The same behavior can start a fresh herdr reviewer or worker (the hc reviewer/worker templates), wait for it, parse its JSON reply and commit the verdict file to the exchange, through an invokeAndParse(prompt, tags) method. Capture's @puddleworks/capture-review-spec (reviewer input) and @puddleworks/capture-stand-in (agent input) can then use herdr agents with no change to Capture.\n3. Hand a request from Capture to Factory: export the agreed outcome spec and open a handoff addressed to factory with its path. Starting the build (start_building) stays a separate, chosen step.\n4. Pick up the last thing from Capture: Factory takes the newest open handoff addressed to factory, or, when there is none, the most recently agreed request I am on. It claims the handoff, and closes it with an ack.md holding the build result's path.\n5. factory-build gets a setting reviewers: subagent | herdr. With herdr, the plan review (step 6) and the independent review (step 10) each start a fresh read-only herdr reviewer per round, and the verdict is recorded in the exchange. Run as an hc lead, it can also hand build work to herdr workers.\n\nDecided: reviewers stay read-only (the hc reviewer template blocks Edit and Write). The lead writes the review files Factory needs (the review report, spec/acceptance.json and the findings file) from the reviewer's report.\n\nNot decided yet: which repo the new behavior lives in (proposed: its own extension, @puddleworks/agent-exchange); the factory-build change goes into puddleworks-factory.",
+    "currentProcess": "Today it is all by hand. Reviews in Capture run through a cli-agent style behavior, and Factory's reviews run as a Claude Code subagent, so nothing is recorded in the exchange. To move work from Capture to Factory I follow builder-workbench's QUICKSTART Capture steps: list my agreed requests, copy outcome-spec-<id> into ~/.factory-build/<id> and run start_building. The hc lead, reviewer and worker templates exist, but nothing in swamp drives them or reads the exchange.",
+    "requestedPhrase": "pick up the last thing from capture",
+    "url": "http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e"
+  },
+  "specification": {
+    "version": 1,
+    "problemStatement": "Capture, Factory and herdr agents can't hand work to one another, so it's all done by hand. Capture's reviews run through a cli-agent-style behavior, and Factory's reviews run as a Claude Code subagent, so neither is recorded in the agent exchange. To move an agreed request from Capture to Factory, the owner lists their agreed requests, copies outcome-spec-<id> into ~/.factory-build/<id> and runs start_building. The hc lead, reviewer and worker templates exist, but nothing in swamp drives them or reads the exchange.",
+    "desiredOutcome": "Work passes between Capture, Factory and herdr agents as handoffs in the exchange (~/git/agent-exchange). A single phrase makes Factory pick up the next piece of work. Herdr reviewers and workers can be started wherever a review or a separate piece of work is needed. Every handoff, claim, close and verdict is a Git commit, so the Nightwire Exchange panel shows it. Work can also be handed through a queue on a shared swamp serve hub, so Herdr on the Mac and Amp threads, on the Mac or in an orb, take jobs from one place, only one of them holds a job at a time, and a stuck agent shows there with what it waits for.",
+    "scope": {
+      "in": [
+        "A new extension, @puddleworks/agent-exchange, in its own repo. It opens a handoff (syn.md), claims it (syn-ack.md), closes it (ack.md) and lists a recipient's open handoffs, newest first. It commits each record to the exchange as it is written.",
+        "invokeAndParse(prompt, tags) in the same extension: it starts a fresh herdr reviewer or worker from the hc templates, waits for it, parses its JSON reply and commits the verdict file to the exchange.",
+        "Hand a request to Factory: export the agreed outcome spec, then open a handoff addressed to factory with the spec's path.",
+        "Pick up the last thing: Factory takes the newest open handoff addressed to factory. If there is none, it takes the most recently agreed request the owner is on. It claims the handoff, and closes it with an ack.md holding the build result's path.",
+        "factory-build (puddleworks-factory) gets a reviewers: subagent | herdr setting. With herdr, the plan review (step 6) and the independent review (step 10) each start a fresh read-only herdr reviewer every round, and the verdict is recorded in the exchange. When factory-build runs as an hc lead, it can also hand build work to herdr workers.",
+        "The recipe that answers \"pick up the last thing from capture\" and \"hand #N to factory\".",
+        "A second type in the same package, @puddleworks/agent-exchange/queue, for a swamp serve hub, that knows nothing about Capture, Factory, Herdr or Amp. A job is a queue name, a title, a body, up to 20 named values, an optional key from its opener, a claim and a result.",
+        "open: add a job to a named queue. Opening again with a key the same login used for a job not yet closed in that queue returns that job.",
+        "claim: take the oldest free job in a queue, or a named one, with a lease of 15 minutes unless the claimer asks for between 1 minute and a day, and a new claim id. A job whose lease ran out is free again.",
+        "heartbeat: renew the lease and record whether the holder's agent is alive or blocked, with a short reason.",
+        "close: end a job as done or failed with a result, by the current claim only; its opener or holder can close it as cancelled.",
+        "list: show jobs, oldest first, each with its state now (open, claimed, stale or closed), its holder, when the lease runs out and its last liveness report.",
+        "One hub workflow per step, each passing the run's own login (run.initiatedBy) as the actor, an example grants file for an opener and two tools, and the README section and ADR-0002 that explain the queue."
+      ],
+      "out": [
+        "Any change to Capture itself. herdr agents connect through the existing invokeAndParse seam.",
+        "Starting the build automatically. start_building stays a separate step that the owner chooses.",
+        "Changes to the hc role templates or to the Nightwire Exchange panel.",
+        "A remote for the exchange, or pushing it anywhere.",
+        "Answering, unblocking or ending an agent the queue shows as blocked: a person does that.",
+        "Any Capture, Herdr or Amp code in the queue type. Opening jobs for Capture requests is loop-exchange's; heartbeats are herdr-agent's and amp-thread-control's.",
+        "Running the hub on the Box, and creating hub logins, tokens or secrets: each needs the owner's yes.",
+        "Moving the Git exchange's handoffs, recipes or leads onto the queue."
+      ]
+    },
+    "constraints": [
+      "Reviewers stay read-only, because the hc reviewer template blocks Edit and Write. The lead writes the review files Factory needs from the reviewer's report: the review report, spec/acceptance.json and the findings file.",
+      "Records use the exchange layout. Handoffs go in workspaces/<to>/in/from-<from>/<handoff>/syn.md|syn-ack.md|ack.md, and everything else in workspaces/<id>/out/<project>/. Verdict files have verdict in their name and start with \"verdict: PASS\" or \"verdict: FAIL\".",
+      "Records are added as new commits. The exchange's history is never rewritten.",
+      "No credentials go into any record, brief or prompt.",
+      "subagent stays factory-build's default, so current behaviour doesn't change unless herdr is chosen.",
+      "npm and jsr dependencies are pinned.",
+      "The queue type has no settings and no secrets. Jobs must not carry secrets, because every login with read on the queue's data can read every job.",
+      "The actor is always the hub run's login (run.initiatedBy); no step takes it as an input a caller can choose, and a claim id is refused from any other login.",
+      "The Git exchange type, its settings and its recipes are unchanged by the queue."
+    ],
+    "assumptions": [
+      "hc (herdr-core) is installed on the machine that runs the behavior, along with the reviewer and worker templates.",
+      "The exchange is a local Git repo that both the desk and Factory can reach.",
+      "Capture's outcome-spec export writes a file whose path can go into a handoff."
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "R1",
+        "text": "\"pick up the last thing from capture\" is answered by a recipe, with no LLM call, as the recipe's examples describe."
+      },
+      {
+        "id": "R2",
+        "text": "Opening, claiming and closing a handoff each write the right file in the exchange layout and commit it. The exchange is left with nothing uncommitted."
+      },
+      {
+        "id": "R3",
+        "text": "Listing a recipient's open handoffs returns, newest first, the handoffs that have a syn.md but no syn-ack.md."
+      },
+      {
+        "id": "R4",
+        "text": "invokeAndParse(prompt, tags) starts a fresh herdr agent, waits for it and returns its parsed JSON reply. For a reviewer, it also commits a verdict file. The agent is ended afterwards."
+      },
+      {
+        "id": "R5",
+        "text": "@puddleworks/capture-review-spec and @puddleworks/capture-stand-in run with the new behavior as their reviewer / agent input, without any change to Capture."
+      },
+      {
+        "id": "R6",
+        "text": "\"hand #N to factory\" exports request #N's agreed outcome spec and opens a handoff to factory that holds its path. If #N isn't agreed, it says so and opens nothing."
+      },
+      {
+        "id": "R7",
+        "text": "\"pick up the last thing from capture\" claims the newest open handoff to factory. If there is none, it uses the most recently agreed request the owner is on. When the build finishes, the handoff is closed with an ack.md holding the build result's path."
+      },
+      {
+        "id": "R8",
+        "text": "With reviewers: herdr, factory-build's step 6 and step 10 each start a fresh read-only herdr reviewer per round and record its verdict in the exchange. With subagent, nothing changes from today."
+      },
+      {
+        "id": "R9",
+        "text": "The extension is published to the registry, and the desk uses the released version."
+      },
+      {
+        "id": "Q1",
+        "text": "Two claims sent to the hub at the same moment by different logins get different jobs, or one gets \"Nothing to claim\"."
+      },
+      {
+        "id": "Q2",
+        "text": "When a claim's lease runs out without a heartbeat, the job lists as stale, the next claim takes it with a new claim id, and the old holder's heartbeat, or close as done or failed, is refused with who holds it now."
+      },
+      {
+        "id": "Q3",
+        "text": "A claim id is refused from any login but the one that claimed it."
+      },
+      {
+        "id": "Q4",
+        "text": "A heartbeat with blocked and a reason is shown by list as that job's liveness and reason, and keeps the lease."
+      },
+      {
+        "id": "Q5",
+        "text": "Only the current claim closes a job as done or failed; its opener or holder can close it as cancelled; a closed job can't be claimed, renewed or closed again."
+      },
+      {
+        "id": "Q6",
+        "text": "Opening twice with the same key, by the same login, while the job isn't closed, returns the first job."
+      },
+      {
+        "id": "Q7",
+        "text": "A login with grants only on the queue workflows is refused when it runs the queue behavior directly."
+      },
+      {
+        "id": "Q8",
+        "text": "The queue is published in the package; a hub runs it only once the owner approves the hub."
+      }
+    ],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "pick up the last thing from capture",
+          "answer": "The newest open handoff addressed to factory, now claimed: its request number, title and the outcome spec's path. If there is no handoff, the most recently agreed request the owner is on, picked up the same way."
+        },
+        {
+          "phrase": "hand #42 to factory",
+          "answer": "Request #42's agreed outcome spec is exported, and a handoff to factory is opened with its path. The answer gives the handoff's path and names start_building as the next step."
+        }
+      ],
+      "pieces": [
+        {
+          "name": "number",
+          "shape": "int"
+        }
+      ],
+      "whenEmpty": "Nothing to pick up: no open handoff for factory and no agreed request you're on.",
+      "candidateExtensions": [
+        "@puddleworks/agent-exchange",
+        "@svendowideit/herdr-core",
+        "@puddleworks/capture",
+        "@puddleworks/puddleworks-factory"
+      ]
+    }
+  },
+  "agreement": {
+    "agreedBy": {
+      "name": "Mark Ellens",
+      "email": ""
+    },
+    "agreedAt": "2026-12-03T14:49:29.511Z",
+    "specHash": "8bcb2d14c64c23c316767614411ec36ac06d301c866b3cb9e9f67a1a718dc71d"
+  },
+  "participants": [
+    {
+      "role": "outcome_owner",
+      "name": "Mark Ellens",
+      "email": ""
+    }
+  ],
+  "openQuestions": [],
+  "exportedAt": "2026-12-03T14:49:29.511Z"
+}

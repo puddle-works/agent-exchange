@@ -2,14 +2,19 @@
 
 ## Status
 
-Accepted (2026-12-23). First version built and tested against a local swamp
-serve in an orb; not released, and not on any real hub.
+Accepted (2026-12-23). Released in agent-exchange 2026.12.23.1 on 23 Dec 2026;
+not on any real hub.
 
-**The queue's agreement.** This package was built from an agreed spec (Capture
+**The queue's spec.** This package was built from an agreed spec (Capture
 request 44e19b0f, version 1), and CLAUDE.md says anything beyond it needs a new
-spec. On 23 Dec 2026 Mark ruled (QSPEC (b)) that his HUB-SHAPE (a) answer is the
-agreement that covers the queue: the request and #233 are not revised for it.
-This record is where that agreement is written down.
+spec. On 24 Dec 2026 Mark chose QSPEC (a): the queue needs its own version of
+that spec, and his HUB-SHAPE (a) answer is not its agreement. Version 2 of
+request 44e19b0f, which adds the queue, is drafted in
+[`spec/requests/44e19b0f-c032-454e-818b-b9902c14860e/revision-v2.md`](../../spec/requests/44e19b0f-c032-454e-818b-b9902c14860e/revision-v2.md).
+It is proposed on Capture's Desk for Mark to agree once the Mac desk is back
+from 26 Dec. Until then the released queue has no agreed spec. (On 23 Dec Mark
+had first chosen QSPEC (b), treating HUB-SHAPE (a) as the agreement; he reopened
+it and changed it to (a).)
 
 Mark chose HUB-SHAPE (a), HUB-UNPARK (b) and HUB-NOW (b) on 23 Dec 2026, in his
 Puck thread (T-01a2a24b-f0a9-7684-808b-7cd991c77ed8). The whole hub design is
@@ -80,8 +85,8 @@ to run on a shared swamp serve hub (Reservoir). It has five methods, each also a
 
 - Until loop-exchange and herdr-agent exist, the package holds both the old Git
   exchange and the new queue. Its spec (`spec/app-spec.json`, request 44e19b0f)
-  still describes only the first; the queue's agreement is Mark's HUB-SHAPE (a)
-  answer, recorded above.
+  still describes only the first, and the queue was released before its own spec
+  version was agreed (see Status).
 - Every Amp thread shares `user:amp`, so the hub tells Amp threads apart only by
   the `worker` label they give, and one leaked token lets anyone act as every
   Amp thread until it is revoked.
