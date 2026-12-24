@@ -114,3 +114,7 @@ records the whole route. For this package it means:
   tool claims the job here first, then marks the request Building.
 - **The Git exchange is Herdr's alone** until herdr-agent moves onto the queue.
   Then it retires.
+- **The spec copy was edited once.** On 24 Dec 2026 the `recordedBy` value in
+  `spec/app-spec.json` was changed to "the owner", under the personal-details
+  rule, so the copy no longer matches Capture's export byte for byte, and its
+  own hash differs. No spec hash covers that field, and nothing here reads it.
