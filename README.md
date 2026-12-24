@@ -320,7 +320,8 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   reply file or on the screen, fails the turn: no verdict is committed from it.
   Each `hc wait` is bounded at its own `--timeout` plus 5 s, and the screen read
   after the limit at 3 s, and when the agent is ended its `hc kill` and `hc rm`
-  get 3 s each, so a turn ends at most a few seconds late.
+  get 3 s each, so a turn usually ends a few seconds late at most; up to about
+  35 s late if `hc` itself hangs.
 
   With a reviewer template (its name holds `reviewer`) it also commits a verdict
   file. **The verdict mapping:** a reply whose `verdict` is `ready`,
