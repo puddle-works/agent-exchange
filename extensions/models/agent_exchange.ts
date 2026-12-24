@@ -1310,6 +1310,7 @@ export async function invokeAndParse(
       }
       // The terminal can echo the task itself. Its example JSON is input,
       // not an answer, even when the agent stops without reporting an error.
+      // Nested objects count too: a wrapped echo can break the outer one.
       const promptObjects = new Set<string>();
       for (
         let i = args.prompt.indexOf("{");
@@ -1324,7 +1325,6 @@ export async function invokeAndParse(
             typeof value === "object" && value !== null && !Array.isArray(value)
           ) {
             promptObjects.add(JSON.stringify(value));
-            i = end;
           }
         } catch { /* Not a JSON object. */ }
       }

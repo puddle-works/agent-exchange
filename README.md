@@ -295,10 +295,12 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   (`hc kill`, `hc rm`). It writes a `response` resource with `parsedResponse`,
   `rawResponse`, `terminal` and `tags`. It fails if the agent is stuck at a
   dialog before its first message or waiting at a prompt, or gives no JSON reply
-  in time. **The turn's time limit** is `wallTimeoutMs` when the caller passes
-  it, as Capture's stand-in workflow does with its turn length, else 25 minutes;
-  the clock starts before the agent does, and the agent is ended when it runs
-  out, whether or not it has finished.
+  in time. An agent that reports an error fails the turn, and JSON copied from
+  the prompt is never taken as the reply, nested objects included, even when the
+  screen wraps the echo. **The turn's time limit** is `wallTimeoutMs` when the
+  caller passes it, as Capture's stand-in workflow does with its turn length,
+  else 25 minutes; the clock starts before the agent does, and the agent is
+  ended when it runs out, whether or not it has finished.
 
   With a reviewer template (its name holds `reviewer`) it also commits a verdict
   file. **The verdict mapping:** a reply whose `verdict` is `ready`,

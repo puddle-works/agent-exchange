@@ -1044,6 +1044,34 @@ Deno.test("R4: a stopped agent cannot return JSON echoed from the prompt", async
   );
 });
 
+Deno.test("#22: a nested object from a wrapped echo of the prompt is not taken as the reply", async () => {
+  const dir = await exchange();
+  const prompt =
+    '{"note":"a long line that wraps","example":{"verdict":"ready"}}';
+  // hc read wraps lines, so the echoed outer object no longer parses.
+  const echo =
+    '{"note":"a long line th\nat wraps","example":{"verdict":"ready"}}';
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt, tags: {} },
+        settings(dir),
+        deps(dir, { hc: fakeHc({ screen: echo }).hc }),
+      ),
+    Error,
+    "no reply",
+  );
+  // A real reply after the echo is still found.
+  const answer = await invokeAndParse(
+    { prompt, tags: {} },
+    settings(dir),
+    deps(dir, {
+      hc: fakeHc({ screen: `${echo}\n{"verdict":"not_safe"}` }).hc,
+    }),
+  );
+  assertEquals(answer.parsedResponse, { verdict: "not_safe" });
+});
+
 Deno.test("R4: bad JSON fails and the agent is still ended", async () => {
   const dir = await exchange();
   const { hc, calls } = fakeHc({
