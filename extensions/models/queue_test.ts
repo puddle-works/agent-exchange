@@ -727,3 +727,133 @@ Deno.test("named values take the keys the docs give, such as specHash, but not s
     false,
   );
 });
+
+/** One claim as `by`, optionally with a claim key. */
+function claimed(
+  jobs: Job[],
+  by: string,
+  when: Date,
+  newId: () => string,
+  claimKey?: string,
+) {
+  return claim(
+    jobs,
+    ClaimArgsSchema.parse({ by, queue: "factory", claimKey: claimKey ?? "" }),
+    when,
+    newId,
+  );
+}
+
+Deno.test("#24: a retried claim with the same claimKey returns the job it holds, not a second one", () => {
+  const newId = ids();
+  let jobs = opened("factory", "a", at(0), newId);
+  jobs = opened("factory", "b", at(1), newId, jobs);
+  const first = claimed(jobs, "user:amp", at(10), newId, "thread-1");
+  jobs = store(jobs, first.changed);
+  const again = claimed(jobs, "user:amp", at(20), newId, "thread-1");
+  assertEquals(again.changed, []);
+  assertEquals(again.items[0].id, first.items[0].id);
+  assertEquals(again.items[0].claim!.id, first.items[0].claim!.id);
+  assert(again.text.startsWith("Already claimed"), again.text);
+  // Another key, or the same key from another login, is another claim.
+  const other = claimed(jobs, "user:amp", at(20), newId, "thread-2");
+  assertEquals(other.items[0].title, "b");
+  const login = claimed(jobs, "user:mac", at(20), newId, "thread-1");
+  assertEquals(login.items[0].title, "b");
+  // Without a key, a retry claims a second job, as before.
+  const bare = claimed(jobs, "user:amp", at(20), newId);
+  assertEquals(bare.items[0].title, "b");
+});
+
+Deno.test("#24: a claimKey whose claim has lapsed claims afresh", () => {
+  const newId = ids();
+  let jobs = opened("factory", "a", at(0), newId);
+  const first = claimed(jobs, "user:amp", at(10), newId, "k");
+  jobs = store(jobs, first.changed);
+  const later = claimed(jobs, "user:amp", at(10 + 901), newId, "k");
+  assertEquals(later.changed.length, 1);
+  assert(later.items[0].claim!.id !== first.items[0].claim!.id);
+});
+
+Deno.test("#24: list answers with summaries unless full is set", () => {
+  const newId = ids();
+  let jobs = store(
+    [],
+    open(
+      [],
+      OpenArgsSchema.parse({
+        by: "user:capture",
+        queue: "factory",
+        title: "a",
+        body: "a long brief",
+        meta: { request: "r1" },
+      }),
+      at(0),
+      newId,
+    ).changed,
+  );
+  jobs = store(jobs, claimed(jobs, "user:amp", at(5), newId, "k").changed);
+  const short = list(jobs, ListArgsSchema.parse({ by: "user:x" }), at(10));
+  const s = short.items[0] as Record<string, unknown>;
+  assertEquals(["body", "meta", "result"].filter((k) => k in s), []);
+  assertEquals(s.title, "a");
+  assertEquals(s.status, "claimed");
+  assertEquals((s.claim as { by: string }).by, "user:amp");
+  const full = list(
+    jobs,
+    ListArgsSchema.parse({ by: "user:x", full: "true" }),
+    at(10),
+  );
+  assertEquals((full.items[0] as { body: string }).body, "a long brief");
+  assertEquals(
+    ListArgsSchema.parse({ by: "user:x", full: "false" }).full,
+    false,
+  );
+  assertEquals(short.text, full.text);
+});
+
+Deno.test("#24: a holder's own claim id in upper case is its own", () => {
+  const newId = ids();
+  let jobs = opened("factory", "a", at(0), newId);
+  // A claim id with letters, so upper case differs from it.
+  const hexId = () => "abcdef12-3456-4789-8abc-def123456789";
+  jobs = store(jobs, claimed(jobs, "user:amp", at(1), hexId).changed);
+  const h = heartbeat(
+    jobs,
+    HeartbeatArgsSchema.parse({
+      by: "user:amp",
+      job: jobs[0].id,
+      claim: jobs[0].claim!.id.toUpperCase(),
+      liveness: "alive",
+    }),
+    at(2),
+  );
+  assertEquals(h.changed.length, 1);
+});
+
+Deno.test('#24: a heartbeat lease of the string "0" keeps the claim\'s lease', () => {
+  assertEquals(
+    HeartbeatArgsSchema.parse({
+      by: "user:amp",
+      job: "00000000-0000-4000-8000-000000000001",
+      claim: "00000000-0000-4000-8000-000000000002",
+      liveness: "alive",
+      leaseSeconds: "0",
+    }).leaseSeconds,
+    undefined,
+  );
+});
+
+Deno.test("#24: a job saved by 2026.12.23.1, whose claim has no key, still reads", async () => {
+  const newId = ids();
+  let jobs = opened("factory", "a", at(0), newId);
+  jobs = store(jobs, claimed(jobs, "user:amp", at(1), newId).changed);
+  const old = structuredClone(jobs[0]) as Record<string, unknown>;
+  delete (old.claim as Record<string, unknown>).key;
+  const read = await readJobs({
+    definition: { name: "agent-exchange-queue" },
+    readModelData: () => Promise.resolve([{ attributes: old }]),
+    writeResource: () => Promise.reject(new Error("nothing")),
+  });
+  assertEquals(read[0].claim!.key, null);
+});

@@ -21,6 +21,10 @@ inputs:
       type: integer
       description: "At most this many, 1 to 500."
       default: 100
+    full:
+      type: boolean
+      description: "Include each job's body, named values and result. Off by default."
+      default: false
   required: []
 
 jobs:
@@ -38,3 +42,4 @@ jobs:
             queue: ${{ inputs.queue }}
             state: ${{ inputs.state }}
             max: ${{ inputs.max }}
+            full: ${{ inputs.full }}

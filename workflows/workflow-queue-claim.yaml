@@ -24,6 +24,10 @@ inputs:
       type: integer
       description: "How long the claim lasts without a heartbeat, 60 to 86400 seconds."
       default: 900
+    claimKey:
+      type: string
+      description: "Your own key for this claim, such as your thread link. Claiming again with it returns the job you already hold. Leave it empty for none."
+      default: ""
   required: [queue]
 
 jobs:
@@ -42,3 +46,4 @@ jobs:
             job: ${{ inputs.job }}
             worker: ${{ inputs.worker }}
             leaseSeconds: ${{ inputs.leaseSeconds }}
+            claimKey: ${{ inputs.claimKey }}

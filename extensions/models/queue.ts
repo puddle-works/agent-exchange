@@ -43,10 +43,10 @@ const JobId = z.string().uuid().describe("The job's id, from open or list.");
 const ClaimId = z.string().uuid().describe("The claim id claim handed back.");
 const LeaseSeconds = z.coerce.number().int().min(60).max(86_400);
 
-/** Optional, where a workflow passes "" (or 0) for a value left out. */
+/** Optional, where a workflow passes "" (or 0, or "0") for a value left out. */
 const unsetIfBlank = <T extends z.ZodType>(schema: T) =>
   z.preprocess(
-    (v) => (v === "" || v === null || v === 0 ? undefined : v),
+    (v) => (v === "" || v === null || v === 0 || v === "0" ? undefined : v),
     schema.optional(),
   );
 
@@ -77,6 +77,9 @@ export const ClaimArgsSchema = z.object({
   ),
   worker: z.string().max(500).default("").describe(
     "Which of the caller's agents holds it, such as a Herdr terminal or an Amp thread link.",
+  ),
+  claimKey: unsetIfBlank(z.string().min(1).max(200)).describe(
+    "The claimer's own key for this claim, such as its thread link. Claiming again with a key the same login holds a live claim under in this queue returns that job instead of a second one.",
   ),
   leaseSeconds: LeaseSeconds.default(DEFAULT_LEASE_SECONDS).describe(
     "How long the claim lasts without a heartbeat: 60 seconds to a day.",
@@ -121,6 +124,12 @@ export const ListArgsSchema = z.object({
       "active is every job not closed. stale is a claim whose lease ran out.",
     ),
   max: z.coerce.number().int().min(1).max(500).default(100),
+  full: z.preprocess(
+    (v) => (v === "true" ? true : v === "false" || v === "" ? false : v),
+    z.boolean().default(false),
+  ).describe(
+    "Include each job's body, named values and result. Off by default: list answers with a summary of each job.",
+  ),
 });
 export type ListArgs = z.infer<typeof ListArgsSchema>;
 
@@ -128,6 +137,8 @@ const ClaimSchema = z.object({
   id: z.string(),
   by: z.string(),
   worker: z.string(),
+  /** The claimer's claimKey; null for one without, or saved by 2026.12.23.1. */
+  key: z.string().nullable().default(null),
   claimedAt: z.string(),
   leaseSeconds: z.number().int(),
   leaseExpiresAt: z.string(),
@@ -165,12 +176,20 @@ export const ItemSchema = JobSchema.extend({
 });
 export type Item = z.infer<typeof ItemSchema>;
 
+/** A job as list shows it by default: without its body, named values or result. */
+export const SummarySchema = ItemSchema.omit({
+  body: true,
+  meta: true,
+  result: true,
+});
+export type Summary = z.infer<typeof SummarySchema>;
+
 export const ResultSchema = z.object({
   format: z.literal(RESULT_FORMAT),
   method: z.enum(["open", "claim", "heartbeat", "close", "list"]),
   by: z.string(),
   at: z.string(),
-  items: z.array(ItemSchema),
+  items: z.array(z.union([ItemSchema, SummarySchema])),
   text: z.string(),
 });
 export type Result = z.infer<typeof ResultSchema>;
@@ -178,7 +197,7 @@ export type Result = z.infer<typeof ResultSchema>;
 /** What a method decided: the jobs to save and its answer. */
 export interface Outcome {
   changed: Job[];
-  items: Item[];
+  items: Array<Item | Summary>;
   text: string;
 }
 
@@ -220,7 +239,9 @@ function checkClaim(job: Job, claim: string | undefined, by: string) {
   if (job.state !== "claimed" || !job.claim) {
     throw new Error(`Job ${job.id} isn't claimed.`);
   }
-  if (claim !== job.claim.id || by !== job.claim.by) {
+  if (
+    claim?.toLowerCase() !== job.claim.id.toLowerCase() || by !== job.claim.by
+  ) {
     throw new Error(
       `Job ${job.id} is held by another claim, ${job.claim.by}'s since ${job.claim.claimedAt}. Stop work on it.`,
     );
@@ -279,6 +300,21 @@ export function claim(
   now: Date,
   newId: () => string,
 ): Outcome {
+  if (a.claimKey !== undefined) {
+    const held = jobs.find((j) =>
+      j.queue === a.queue && statusAt(j, now) === "claimed" &&
+      j.claim!.by === a.by && j.claim!.key === a.claimKey
+    );
+    if (held) {
+      return {
+        changed: [],
+        items: [item(held, now)],
+        text: `Already claimed "${held.title}" (job ${held.id}) until ${
+          held.claim!.leaseExpiresAt
+        }; claim ${held.claim!.id}.`,
+      };
+    }
+  }
   const free = (j: Job) =>
     j.queue === a.queue &&
     (j.state === "open" || statusAt(j, now) === "stale");
@@ -318,6 +354,7 @@ export function claim(
       id: newId(),
       by: a.by,
       worker: a.worker,
+      key: a.claimKey ?? null,
       claimedAt: now.toISOString(),
       leaseSeconds: a.leaseSeconds,
       leaseExpiresAt: plus(now, a.leaseSeconds),
@@ -401,7 +438,11 @@ export function list(jobs: Job[], a: ListArgs, now: Date): Outcome {
       (a.queue === undefined || j.queue === a.queue) && wanted(j.status)
     )
     .sort((x, y) => x.openedAt.localeCompare(y.openedAt));
-  const items = found.slice(0, a.max);
+  const items = found.slice(0, a.max).map((j) => {
+    if (a.full) return j;
+    const { body: _b, meta: _m, result: _r, ...summary } = j;
+    return summary;
+  });
   const where = a.queue ?? "every queue";
   const more = found.length > items.length
     ? ` (${found.length - items.length} more left out; raise max)`
@@ -499,13 +540,19 @@ const newId = () => crypto.randomUUID();
 /** The `@puddleworks/agent-exchange/queue` model. */
 export const model = {
   type: "@puddleworks/agent-exchange/queue",
-  version: "2026.12.23.1",
+  version: "2026.12.24.2",
   globalArguments: z.object({}),
   upgrades: [
     {
       toVersion: "2026.12.23.1",
       description:
         "The first version of the queue. There is nothing to migrate.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.2",
+      description:
+        "claim takes an optional claimKey and list answers with summaries unless full is set. Saved jobs read as before; the queue has no settings to change.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -535,7 +582,7 @@ export const model = {
     },
     claim: {
       description:
-        "Claim the oldest free job in a queue, or a named one, with a lease. A job whose lease ran out is free again. Hands back the claim id.",
+        "Claim the oldest free job in a queue, or a named one, with a lease. A job whose lease ran out is free again. Hands back the claim id. With a claimKey this login already holds a live claim under, returns that job instead.",
       arguments: ClaimArgsSchema,
       execute: (a: ClaimArgs, c: QueueContext) =>
         runStep(c, "claim", a.by, (jobs, now) => claim(jobs, a, now, newId)),
@@ -556,7 +603,7 @@ export const model = {
     },
     list: {
       description:
-        "List jobs, oldest first, with each one's state now: open, claimed, stale (lease ran out) or closed.",
+        "List jobs, oldest first, with each one's state now: open, claimed, stale (lease ran out) or closed. Each is a summary, without body, named values or result, unless full is set.",
       arguments: ListArgsSchema,
       execute: (a: ListArgs, c: QueueContext) =>
         runStep(c, "list", a.by, (jobs, now) => list(jobs, a, now)),

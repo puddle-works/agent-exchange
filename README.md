@@ -128,7 +128,11 @@ handoffs, recipes or leads.
    same login opens with that key again while the job isn't closed, it gets the
    same job back.
 2. **Claim.** A tool claims the oldest free job, or a named one. It gets a claim
-   id and a lease: 15 minutes unless it asks for between 1 minute and a day.
+   id and a lease: 15 minutes unless it asks for between 1 minute and a day. It
+   can give the claim a key of its own, `claimKey`, such as its thread link. If
+   its answer is lost and it claims again with the same key, it gets the job it
+   already holds back, instead of a second one. Without a key, a retried claim
+   takes another job.
 3. **Heartbeat.** While its agent works, the tool renews the lease and says
    whether the agent is `alive` or `blocked`, with a short reason such as
    "Waiting at Claude Code's folder-trust prompt". The queue shows this to
@@ -157,9 +161,12 @@ for an opener (`user:capture`) and two tools (`user:mac-desk` for Herdr,
 `user:amp` for Amp). Don't grant `run` on the `agent-exchange-queue` behavior
 itself to anyone but an admin: that would let a login act under another's name.
 
-Amp threads, on the Mac or in an orb, all sign in as one login, `user:amp`,
-whose token is kept as an Amp workspace secret. Each thread gives its own link
-as `worker` when it claims, so the list shows which thread holds each job.
+In the example deployment, Amp threads, on the Mac or in an orb, all sign in as
+one login, `user:amp`, whose token is kept as an Amp workspace secret. Each
+thread gives its own link as `worker` when it claims, so the list shows which
+thread holds each job. Threads that share one login aren't protected from each
+other: any of them can send a heartbeat for, or close, a job another holds. Give
+each thread its own `claimKey` (its link) so a retried claim finds its own job.
 
 ### Set up a hub and try it
 
@@ -206,7 +213,13 @@ A refused step fails the run, and its JSON carries the queue's reason, such as
 The `list` step shows the jobs in a queue, oldest first, each with its state
 now: `open`, `claimed`, `stale` or `closed`, who holds it, until when, and its
 last liveness report. `state` picks `active` (the default: everything not
-closed), one state, or `all`.
+closed), one state, or `all`. Each job is a summary, without its body, named
+values or result, so the answer stays small; pass `full=true` for those.
+
+A claim id matches whatever its case. A `leaseSeconds` of `0` or `"0"` on a
+heartbeat means "keep the claim's lease". Only the last 20 answers of each
+method (`result-<method>`) are kept, and the last 20 saved copies of each job,
+so read an answer soon after its run.
 
 ### What the queue doesn't do yet
 
