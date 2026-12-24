@@ -26,6 +26,7 @@ import {
   handAndStartLead,
   hcTimeoutMs,
   invokeAndParse,
+  InvokeArgsSchema,
   list,
   model,
   open,
@@ -58,8 +59,19 @@ async function sh(dir: string, ...args: string[]): Promise<string> {
 }
 
 /** A temp exchange with its own git identity and one first commit. */
+/** Every test exchange, removed when the test run ends (#20 item 5). */
+const exchanges: string[] = [];
+globalThis.addEventListener("unload", () => {
+  for (const dir of exchanges) {
+    try {
+      Deno.removeSync(dir, { recursive: true });
+    } catch { /* already gone */ }
+  }
+});
+
 async function exchange(): Promise<string> {
   const dir = await Deno.makeTempDir({ prefix: "ax-test-" });
+  exchanges.push(dir);
   await sh(dir, "init", "-q", "-b", "main");
   await sh(dir, "config", "user.name", "Test Desk");
   await sh(dir, "config", "user.email", "desk@invalid");
@@ -1070,6 +1082,120 @@ Deno.test("#22: a nested object from a wrapped echo of the prompt is not taken a
     }),
   );
   assertEquals(answer.parsedResponse, { verdict: "not_safe" });
+});
+
+/** An hc fake that records each call's bound, around fakeHc. */
+function boundHc(
+  inner: Exec,
+  delay: (args: string[]) => number = () => 0,
+) {
+  const bounds: Array<[string, string | undefined, number | undefined]> = [];
+  const hc: Exec = async (args, timeoutMs) => {
+    const at = args.indexOf("--timeout");
+    bounds.push([args[0], at >= 0 ? args[at + 1] : undefined, timeoutMs]);
+    const ms = delay(args);
+    if (ms) await new Promise((r) => setTimeout(r, ms));
+    return inner(args, timeoutMs);
+  };
+  return { hc, bounds };
+}
+
+Deno.test("#20.1: each hc wait is bounded at its own --timeout plus 5 s", () => {
+  assertEquals(
+    hcTimeoutMs(["wait", "t9", "--json", "--timeout", "3"], undefined, 60),
+    8000,
+  );
+  assertEquals(
+    hcTimeoutMs(["wait", "t9", "--json", "--timeout", "60"], undefined, 60),
+    65_000,
+  );
+  // Without --timeout, a wait keeps waitSeconds plus 30 s.
+  assertEquals(hcTimeoutMs(["wait", "t9"], undefined, 60), 90_000);
+});
+
+Deno.test("#20.2: wallTimeoutMs runs from 1 s to 1 h", () => {
+  const ok = (ms: number) =>
+    InvokeArgsSchema.safeParse({ prompt: "p", wallTimeoutMs: ms }).success;
+  assertEquals([ok(999), ok(1000), ok(3_600_000), ok(3_600_001)], [
+    false,
+    true,
+    true,
+    false,
+  ]);
+});
+
+Deno.test("#20.3/5: a wait is cut to the time left; without wallTimeoutMs it keeps waitSeconds", async () => {
+  const dir = await exchange();
+  const limits = { waitSeconds: 60, totalMs: 25 * 60_000 };
+  const cut = boundHc(fakeHc({ reply: { text: '{"a":1}', onWait: 1 } }).hc);
+  await invokeAndParse(
+    { prompt: "p", tags: {}, wallTimeoutMs: 2500 },
+    settings(dir),
+    deps(dir, { hc: cut.hc, limits }),
+  );
+  assertEquals(cut.bounds.find((b) => b[0] === "wait")?.[1], "3");
+  const full = boundHc(fakeHc({ reply: { text: '{"a":1}', onWait: 1 } }).hc);
+  await invokeAndParse(
+    { prompt: "p", tags: {} },
+    settings(dir),
+    deps(dir, { hc: full.hc, limits }),
+  );
+  assertEquals(full.bounds.find((b) => b[0] === "wait")?.[1], "60");
+});
+
+Deno.test("#20.3: the default limit's clock starts before hc run", async () => {
+  const dir = await exchange();
+  // hc run takes 1.5 s of a 2.5 s limit, so the first wait gets 1 s, not 3.
+  const slow = boundHc(
+    fakeHc({ reply: { text: '{"a":1}', onWait: 1 } }).hc,
+    (args) => args[0] === "run" ? 1500 : 0,
+  );
+  await invokeAndParse(
+    { prompt: "p", tags: {} },
+    settings(dir),
+    deps(dir, { hc: slow.hc, limits: { waitSeconds: 60, totalMs: 2500 } }),
+  );
+  assertEquals(slow.bounds.find((b) => b[0] === "wait")?.[1], "1");
+});
+
+Deno.test("#20.6: a reply first seen after the deadline fails the turn, and no verdict is committed", async () => {
+  const dir = await exchange();
+  const before = await head(dir);
+  // The reply file appears during a wait that ends past the deadline.
+  const late = boundHc(
+    fakeHc({ reply: { text: '{"verdict":"ready"}', onWait: 1 } }).hc,
+    (args) => args[0] === "wait" ? 1200 : 0,
+  );
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {}, wallTimeoutMs: 1000 },
+        settings(dir, "claude-reviewer"),
+        deps(dir, { hc: late.hc, limits: { waitSeconds: 60, totalMs: 1000 } }),
+      ),
+    Error,
+    "in time",
+  );
+  assertEquals(await head(dir), before);
+  // #20.1: the screen read after the deadline is short.
+  const reads = late.bounds.filter((b) => b[0] === "read");
+  assert(reads.length > 0);
+  for (const r of reads) assertEquals(r[2], 3000);
+});
+
+Deno.test("#20.4: the README links only to files the package ships, or to GitHub", async () => {
+  const readme = await Deno.readTextFile(
+    new URL("../../README.md", import.meta.url),
+  );
+  const manifest = parse(
+    await Deno.readTextFile(new URL("../../manifest.yaml", import.meta.url)),
+  ) as { additionalFiles: string[] };
+  const relative = [...readme.matchAll(/\]\(([^)#\s]+)[^)]*\)/g)]
+    .map((m) => m[1])
+    .filter((l) => !/^[a-z]+:/.test(l));
+  for (const link of relative) {
+    assert(manifest.additionalFiles.includes(link), link);
+  }
 });
 
 Deno.test("R4: bad JSON fails and the agent is still ended", async () => {

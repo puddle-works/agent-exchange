@@ -131,8 +131,8 @@ export const InvokeArgsSchema = z.object({
   tags: z.record(z.string(), z.coerce.string()).default({}).describe(
     "Labels for the run, such as capture-request: <id>; they name the verdict file.",
   ),
-  wallTimeoutMs: z.number().int().min(1).optional().describe(
-    "How long the turn may take in all, in milliseconds, such as Capture's stand-in turn length. The agent is stopped then, whether or not it has finished. Leave it unset for the model's own 25 minutes.",
+  wallTimeoutMs: z.number().int().min(1000).max(3_600_000).optional().describe(
+    "How long the turn may take in all, in milliseconds, such as Capture's stand-in turn length. From 1 s to 1 hour. The agent is stopped then, whether or not it has finished, and a reply first seen after it fails the turn. Leave it unset for the model's own 25 minutes.",
   ),
 });
 
@@ -297,14 +297,25 @@ const LOOK_MS = 3000;
 /** How long to wait before reading the window once more after a keep. */
 const RELIST_MS = 500;
 
-/** The bound for one hc call: the caller's, else 30 s, or longer for wait. */
+/** How long a `hc wait` may run past its own `--timeout`. */
+const WAIT_MARGIN_MS = 5000;
+
+/**
+ * The bound for one hc call: the caller's, else 30 s. A wait gets its own
+ * `--timeout` plus 5 s, or waitSeconds plus 30 s when it gives none.
+ */
 export function hcTimeoutMs(
   args: string[],
   timeoutMs: number | undefined,
   waitSeconds: number,
 ): number {
   if (timeoutMs !== undefined) return timeoutMs;
-  return args[0] === "wait" ? (waitSeconds + 30) * 1000 : HC_TIMEOUT_MS;
+  if (args[0] !== "wait") return HC_TIMEOUT_MS;
+  const at = args.indexOf("--timeout");
+  const seconds = at >= 0 ? Number(args[at + 1]) : NaN;
+  return Number.isFinite(seconds) && seconds > 0
+    ? seconds * 1000 + WAIT_MARGIN_MS
+    : (waitSeconds + 30) * 1000;
 }
 
 function realDeps(settings: GlobalArgs): Deps {
@@ -1297,6 +1308,14 @@ export async function invokeAndParse(
           (waited.reason === "status" &&
             ["done", "idle", "error"].includes(String(status))));
       if (stopped) break;
+    }
+    // A reply first seen after the deadline fails the turn, file or screen.
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `The agent ${terminal} gave no reply in time:\n${
+          lastLines(await screen(deps, terminal, 2000, AFTER_START_MS))
+        }`,
+      );
     }
     let parsed: Record<string, unknown>;
     if (raw !== null) {

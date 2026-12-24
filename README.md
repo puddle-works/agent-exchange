@@ -70,9 +70,9 @@ same version.
 
 **The Capture commands a factory build needs**, from getting the agreed spec to
 recording the build result and the router test, are on
-[Capture steps for a factory build](docs/capture-steps.md). They work with or
-without the exchange: a team that installs only Capture and a factory follows
-that page.
+[Capture steps for a factory build](https://github.com/puddle-works/agent-exchange/blob/main/docs/capture-steps.md).
+They work with or without the exchange: a team that installs only Capture and a
+factory follows that page.
 
 ## The exchange
 
@@ -220,7 +220,8 @@ closed), one state, or `all`.
 ## For the builder
 
 Built by puddleworks-factory from the app spec `agent-exchange`. See
-[CLAUDE.md](CLAUDE.md) for the bounded purpose and what is out of scope.
+[CLAUDE.md](https://github.com/puddle-works/agent-exchange/blob/main/CLAUDE.md)
+for the bounded purpose and what is out of scope.
 
 Spec:
 [where it was agreed](http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e),
@@ -299,8 +300,13 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   the prompt is never taken as the reply, nested objects included, even when the
   screen wraps the echo. **The turn's time limit** is `wallTimeoutMs` when the
   caller passes it, as Capture's stand-in workflow does with its turn length,
-  else 25 minutes; the clock starts before the agent does, and the agent is
-  ended when it runs out, whether or not it has finished.
+  else 25 minutes. `wallTimeoutMs` runs from 1 s to 1 hour (Capture sends 1 to
+  55 minutes). The clock starts before the agent does, so starting it counts,
+  and each wait is cut to the time left. The agent is ended when the limit runs
+  out, whether or not it has finished, and a reply first seen after it, in the
+  reply file or on the screen, fails the turn: no verdict is committed from it.
+  Each `hc wait` is bounded at its own `--timeout` plus 5 s, and the screen read
+  after the limit at 3 s, so a turn ends at most a few seconds late.
 
   With a reviewer template (its name holds `reviewer`) it also commits a verdict
   file. **The verdict mapping:** a reply whose `verdict` is `ready`,
@@ -356,7 +362,7 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   screen read 3 s. So a slow `hc`, swamp or herdr-app can still push one phrase
   past 15 s. Nothing unsafe follows: a cut before `hc run` has started nothing,
   and a lead cut after it carries the handoff label, so the next phrase finds it
-  ([ADR-0003](docs/adr/0003-startlead-bounds-and-record-cleanup.md)).
+  ([ADR-0003](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0003-startlead-bounds-and-record-cleanup.md)).
 
   **The tab.** Once the record is committed, the lead's terminal gets its own
   tab: `herdr-app do terminal.keep --terminal <address> --place tab`, then
