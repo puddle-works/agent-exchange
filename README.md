@@ -83,7 +83,8 @@ The exchange is a local Git repo (`exchangeDir`). This extension writes:
   matter (`request`, `number`, `title`, `version`, `specHash`, `spec`, `page`),
   each value written as JSON.
 - `syn-ack.md` beside it: claimed. `ack.md`: closed, holding the build result's
-  path.
+  path. `cancel.md`: cancelled, holding why the work stopped and what happened
+  to its lead; a cancelled handoff is never built, claimed or given a lead.
 - `workspaces/<sender>/out/<sender>/outcome-spec-<id>.v<version>.json`: the
   exported spec, with every email address left out.
 - `workspaces/<sender>/out/<sender>/<tags>-<time>-verdict.md`: a reviewer's
@@ -323,6 +324,21 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
 - `close(to, handoff, buildResult)`: write and commit `ack.md` holding the build
   result's absolute path (`~/` is expanded). Refuses one that is not claimed, or
   a path that does not exist.
+- `cancel(to, handoff, reason, stopLead?)`: for a handoff whose work stops
+  without a build, such as a request withdrawn in Capture. It writes and commits
+  `cancel.md` with the reason and `lead: none found` or
+  `lead: <terminal>
+  stopped`. For a handoff to factory it first looks for a
+  live lead, by the lead record and by the `handoff=<name>` label, as
+  `startLead` does. A live lead stops the cancel, and nothing is written, unless
+  `stopLead` is true: then the lead is ended (`hc kill`, `hc rm`) and checked
+  again, and if it is still live, or `hc` can't tell, nothing is cancelled. The
+  answer says whether a lead was found and whether it was stopped. After a
+  cancel, `claim` refuses, `list` and pick-up skip it, and `startLead` and
+  `handAndStartLead` start nothing on it. Cancelling a cancelled handoff again
+  changes nothing and answers with the first reason; a closed handoff, whose
+  build is recorded, is refused
+  ([ADR-0006](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0006-cancel-a-handoff.md)).
 - `list(to)`: the open handoffs for `to` (a `syn.md` and no `syn-ack.md`), from
   any sender, newest first by the commit that added the `syn.md`.
 - `invokeAndParse(prompt, tags, wallTimeoutMs?)`: start a fresh Herdr agent

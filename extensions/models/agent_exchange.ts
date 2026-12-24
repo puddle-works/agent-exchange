@@ -18,7 +18,7 @@
  * The exchange layout it reads and writes:
  *
  * - `workspaces/<to>/in/from-<sender>/<handoff>/syn.md` open, `syn-ack.md`
- *   claimed, `ack.md` closed.
+ *   claimed, `ack.md` closed, `cancel.md` cancelled.
  * - Every other record in `workspaces/<sender>/out/<sender>/`: the exported
  *   spec `outcome-spec-<id>.v<version>.json`, and a reviewer's
  *   `<tags>-<time>-verdict.md`.
@@ -100,6 +100,17 @@ export const OpenArgsSchema = z.object({
 });
 /** Arguments for `claim`. */
 export const ClaimArgsSchema = z.object({ to, handoff });
+/** Arguments for `cancel`. */
+export const CancelArgsSchema = z.object({
+  to,
+  handoff,
+  reason: z.string().min(1).max(500).describe(
+    "Why the work stops, such as the request being withdrawn in Capture.",
+  ),
+  stopLead: z.boolean().default(false).describe(
+    "End a factory lead that is still live on the handoff. Without it, a live lead stops the cancel.",
+  ),
+});
 /** Arguments for `close`. */
 export const CloseArgsSchema = z.object({
   to,
@@ -143,7 +154,7 @@ export const ItemSchema = z.object({
   name: z.string(),
   /** The handoff's folder, relative to the exchange. */
   path: z.string(),
-  state: z.enum(["open", "claimed", "closed"]),
+  state: z.enum(["open", "claimed", "closed", "cancelled"]),
   number: z.number().int().optional(),
   title: z.string().optional(),
   /** The outcome spec's absolute path. */
@@ -503,6 +514,7 @@ async function exists(path: string): Promise<boolean> {
 
 /** A handoff's state from the files in its folder. */
 async function stateOf(abs: string): Promise<Item["state"] | null> {
+  if (await exists(`${abs}/cancel.md`)) return "cancelled";
   if (await exists(`${abs}/ack.md`)) return "closed";
   if (await exists(`${abs}/syn-ack.md`)) return "claimed";
   if (await exists(`${abs}/syn.md`)) return "open";
@@ -717,6 +729,128 @@ async function claimAt(
   );
 }
 
+/** The factory leads live on handoff `name`: its record's, then labelled ones. */
+async function liveLeads(
+  settings: GlobalArgs,
+  deps: Deps,
+  name: string,
+): Promise<string[]> {
+  const live = new Set<string>();
+  const recordPath = `${settings.exchangeDir}/${
+    outbox(RECIPIENT)
+  }/${name}-lead.md`;
+  if (await exists(recordPath)) {
+    const m = RECORD_LINE.exec(
+      (await Deno.readTextFile(recordPath)).split("\n")[0],
+    );
+    if (m && ADDRESS.test(m[1]) && await isLive(deps, m[1])) live.add(m[1]);
+  }
+  for (const t of await labelled(deps, `handoff=${name}`)) {
+    if (!live.has(t.address) && await isLive(deps, t.address)) {
+      live.add(t.address);
+    }
+  }
+  return [...live];
+}
+
+/**
+ * Cancel an open or claimed handoff whose work stops without a build (#16):
+ * commit its cancel.md with the reason. A live factory lead on it stops the
+ * cancel, unless `stopLead` ends it first; the answer says which. A cancelled
+ * handoff can't be claimed, listed or given a lead. Cancelling again answers
+ * with the first cancel; a closed handoff, whose build is recorded, is
+ * refused.
+ */
+export async function cancel(
+  args: z.input<typeof CancelArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  const recipient = checkName("to", args.to);
+  const name = checkName("handoff", args.handoff);
+  const reason = oneLine(args.reason ?? "");
+  if (!reason) throw new Error("Give the reason the work stops");
+  const { from, path } = await onlyHandoff(settings, recipient, name);
+  const dir = settings.exchangeDir;
+  const state = await stateOf(`${dir}/${path}`);
+  if (state === "closed") {
+    throw new Error(
+      `The handoff ${path} is closed: its build is recorded (ack.md), so it isn't cancelled`,
+    );
+  }
+  if (state === "cancelled") {
+    const first = await Deno.readTextFile(`${dir}/${path}/cancel.md`);
+    const commit = (await git(deps, [
+      "log",
+      "-1",
+      "--format=%H",
+      "--",
+      `${path}/cancel.md`,
+    ])).trim();
+    const why = /^reason: (.*)$/m.exec(first)?.[1] ?? "";
+    return {
+      items: [{ to: recipient, from, name, path, state: "cancelled", commit }],
+      text: `${path} is already cancelled (exchange commit ${
+        commit.slice(0, 7)
+      }): ${why}. Nothing was changed.`,
+    };
+  }
+
+  let live: string[] = [];
+  if (recipient === RECIPIENT) {
+    try {
+      live = await liveLeads(settings, deps, name);
+    } catch (e) {
+      const why = e instanceof Error ? e.message : String(e);
+      throw new Error(
+        `${why.replace(NOTHING_STARTED, "").trim()} Nothing was cancelled.`,
+      );
+    }
+  }
+  if (live.length && !args.stopLead) {
+    throw new Error(
+      `A factory lead is live on ${name}: terminal ${
+        live.join(", ")
+      }. Nothing was cancelled. Pass stopLead: true to end it and cancel.`,
+    );
+  }
+  for (const t of live) {
+    await endTerminal(deps, t);
+    let still: boolean;
+    try {
+      still = await isLive(deps, t);
+    } catch {
+      still = true;
+    }
+    if (still) {
+      throw new Error(
+        `The lead ${t} is still live after hc kill, so nothing was cancelled. End it yourself (hc kill ${t}) and cancel again.`,
+      );
+    }
+  }
+  const lead = live.length ? `${live.join(", ")} stopped` : "none found";
+  const commit = await commitRecords(
+    dir,
+    deps,
+    [{
+      path: `${path}/cancel.md`,
+      text:
+        `cancelled, ${deps.now().toISOString()}\n\nreason: ${reason}\nlead: ${lead}\n`,
+    }],
+    `${recipient}: cancel ${name} from ${from}`,
+  );
+  return {
+    items: [{ to: recipient, from, name, path, state: "cancelled", commit }],
+    text: `Cancelled ${path}: ${reason} (exchange commit ${
+      commit.slice(0, 7)
+    }). ${
+      live.length
+        ? `Stopped the lead ${live.join(", ")}.`
+        : "No lead was found on it."
+    }`,
+  };
+}
+
 /** Claim an open handoff: write and commit its syn-ack.md. */
 export async function claim(
   args: z.infer<typeof ClaimArgsSchema>,
@@ -826,7 +960,10 @@ async function openHandoffs(
     const m = shape.exec(file);
     if (!m) continue;
     const path = file.slice(0, -"/syn.md".length);
-    if (files.has(`${path}/syn-ack.md`) || files.has(`${path}/ack.md`)) {
+    if (
+      files.has(`${path}/syn-ack.md`) || files.has(`${path}/ack.md`) ||
+      files.has(`${path}/cancel.md`)
+    ) {
       continue;
     }
     items.push({
@@ -1942,6 +2079,9 @@ async function leadOn(
   if (state === "closed") {
     refuse(`${name} is closed (ack.md): its build is recorded (${path}).`);
   }
+  if (state === "cancelled") {
+    refuse(`${name} is cancelled (cancel.md): its work stopped (${path}).`);
+  }
   const facts = readFacts(await Deno.readTextFile(`${dir}/${syn}`));
   if (!facts || facts.number !== number || facts.version !== version) {
     refuse(
@@ -2252,6 +2392,7 @@ export const behaviour = {
   open,
   claim,
   close,
+  cancel,
   list,
   invokeAndParse,
   startLead,
@@ -2385,6 +2526,16 @@ export const model = {
         context: MethodContext,
       ) =>
         writeResult(context, args, behaviour.close(args, context.globalArgs)),
+    },
+    cancel: {
+      description:
+        "Cancel an open or claimed handoff addressed to <to> whose work stops without a build: commit its cancel.md with the reason. A live factory lead on it stops the cancel unless stopLead is true, which ends the lead first.",
+      arguments: CancelArgsSchema,
+      execute: (
+        args: z.infer<typeof CancelArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(context, args, behaviour.cancel(args, context.globalArgs)),
     },
     list: {
       description:

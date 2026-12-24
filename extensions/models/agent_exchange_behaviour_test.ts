@@ -17,6 +17,7 @@ import { stub } from "jsr:@std/testing@1.0.21/mock";
 import { parse } from "jsr:@std/yaml@1.3.0";
 import {
   behaviour,
+  cancel,
   claim,
   close,
   type Deps,
@@ -2754,6 +2755,207 @@ Deno.test("F3: when the fallback's add works but its commit fails, the lead's re
     c[0] === "kill" || c[0] === "rm" ? [timeouts[i]] : []
   );
   assertEquals(ends, [3000, 3000]);
+});
+
+// ---------------------------------------------------------------- #16 cancel
+
+const CANCEL = (n: number, v: number) => `${HANDOFF(n, v)}/cancel.md`;
+const cancelArgs = (over: Record<string, unknown> = {}) => ({
+  to: "factory",
+  handoff: "request-42-v1",
+  reason: "Withdrawn in Capture",
+  ...over,
+});
+
+Deno.test("#16: cancelling an open or claimed handoff with no lead commits cancel.md with the reason, and says no lead was found", async () => {
+  for (const state of ["open", "claimed"] as const) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, state);
+    const before = await count(dir);
+    const { hc } = leadHc();
+    const answer = await cancel(
+      cancelArgs(),
+      leadSettings(dir),
+      deps(dir, { hc }),
+    );
+    assertEquals(answer.items[0].state, "cancelled", state);
+    assertEquals(answer.items[0].commit, await head(dir), state);
+    assertEquals(await count(dir), before + 1, state);
+    assertEquals(await filesOf(dir, "HEAD"), [CANCEL(42, 1)], state);
+    const text = await Deno.readTextFile(`${dir}/${CANCEL(42, 1)}`);
+    assertStringIncludes(text, "reason: Withdrawn in Capture", state);
+    assertStringIncludes(text, "lead: none found", state);
+    assertStringIncludes(answer.text, "No lead was found", state);
+    assertEquals(text.includes("build result"), false, state);
+    assertEquals(await porcelain(dir), "", state);
+  }
+});
+
+Deno.test("#16: a live lead stops the cancel unless stopLead is passed; nothing is ended or committed", async () => {
+  for (const where of ["record", "label"] as const) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    if (where === "record") await oldRecord(dir, "t7");
+    const before = await head(dir);
+    const { hc, calls } = leadHc({
+      get: (t) => terminalAt(t, ["claude"]),
+      ls: [where === "label" ? [lsEntry("t7", "factory-lead-42-old")] : []],
+    });
+    await assertRejects(
+      () => cancel(cancelArgs(), leadSettings(dir), deps(dir, { hc })),
+      Error,
+      "stopLead",
+    );
+    assertEquals(await head(dir), before, where);
+    assertEquals(
+      calls.filter((c) => c[0] === "kill" || c[0] === "rm"),
+      [],
+      where,
+    );
+    assertEquals(await exists(`${dir}/${CANCEL(42, 1)}`), false, where);
+  }
+});
+
+Deno.test("#16: with stopLead the live lead is ended, and cancel.md and the answer say so", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  let ended = false;
+  const { hc, calls } = leadHc({
+    get: (t) => ended ? NOT_FOUND : terminalAt(t, ["claude"]),
+    kill: () => {
+      ended = true;
+      return ok({});
+    },
+  });
+  const answer = await cancel(
+    cancelArgs({ stopLead: true }),
+    leadSettings(dir),
+    deps(dir, { hc }),
+  );
+  assertEquals(
+    calls.filter((c) => c[0] === "kill" || c[0] === "rm"),
+    [["kill", "t7", "--json"], ["rm", "t7", "--json"]],
+  );
+  assertStringIncludes(
+    await Deno.readTextFile(`${dir}/${CANCEL(42, 1)}`),
+    "lead: t7 stopped",
+  );
+  assertStringIncludes(answer.text, "Stopped the lead t7");
+  assertEquals(answer.items[0].state, "cancelled");
+});
+
+Deno.test("#16: a lead that is still live after stopLead's kill is reported, and nothing is cancelled", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const before = await head(dir);
+  const { hc } = leadHc({ get: (t) => terminalAt(t, ["claude"]) });
+  await assertRejects(
+    () =>
+      cancel(
+        cancelArgs({ stopLead: true }),
+        leadSettings(dir),
+        deps(dir, { hc }),
+      ),
+    Error,
+    "is still live",
+  );
+  assertEquals(await head(dir), before);
+  assertEquals(await exists(`${dir}/${CANCEL(42, 1)}`), false);
+});
+
+Deno.test("#16: when hc can't tell whether a lead is live, nothing is cancelled", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const before = await head(dir);
+  const { hc } = leadHc({
+    get: () => ({ code: 1, stdout: "", stderr: "hc server not running" }),
+  });
+  await assertRejects(
+    () => cancel(cancelArgs(), leadSettings(dir), deps(dir, { hc })),
+    Error,
+    "Can't tell",
+  );
+  assertEquals(await head(dir), before);
+});
+
+Deno.test("#16: cancelling again is safe; a closed handoff can't be cancelled", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "open");
+  const { hc } = leadHc();
+  await cancel(cancelArgs(), leadSettings(dir), deps(dir, { hc }));
+  const after = await head(dir);
+  const again = await cancel(
+    cancelArgs({ reason: "another reason" }),
+    leadSettings(dir),
+    deps(dir, { hc: never }),
+  );
+  assertEquals(await head(dir), after);
+  assertEquals(again.items[0].state, "cancelled");
+  assertEquals(again.items[0].commit, after);
+  assertStringIncludes(again.text, "already cancelled");
+  assertStringIncludes(again.text, "Withdrawn in Capture");
+
+  const built = await exchange();
+  await leadHandoff(built, 42, 1, "closed");
+  const was = await head(built);
+  await assertRejects(
+    () => cancel(cancelArgs(), leadSettings(built), deps(built, { hc: never })),
+    Error,
+    "closed",
+  );
+  assertEquals(await head(built), was);
+});
+
+Deno.test("#16: a cancelled handoff can't be claimed, listed, picked up or start a lead", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "open");
+  await cancel(cancelArgs(), leadSettings(dir), deps(dir, { hc: leadHc().hc }));
+  const was = await head(dir);
+  await assertRejects(
+    () =>
+      claim(
+        { to: "factory", handoff: "request-42-v1" },
+        settings(dir),
+        deps(dir),
+      ),
+    Error,
+    "cancelled",
+  );
+  assertEquals(
+    (await list({ to: "factory" }, settings(dir), deps(dir))).items,
+    [],
+  );
+
+  const claimed = await exchange();
+  await leadHandoff(claimed, 42, 1, "claimed");
+  await cancel(
+    cancelArgs(),
+    leadSettings(claimed),
+    deps(claimed, { hc: leadHc().hc }),
+  );
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const lead = await startLead(
+    { number: 42 },
+    leadSettings(claimed),
+    deps(claimed, { swamp, hc: never }),
+  );
+  assertEquals(lead.items, []);
+  assertStringIncludes(lead.text, "cancelled");
+  const one = await handAndStartLead(
+    { number: 42, allowBuilding: true },
+    leadSettings(claimed),
+    deps(claimed, {
+      swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
+      hc: never,
+      herdrApp: never,
+    }),
+  );
+  assertEquals(one.items, []);
+  assertStringIncludes(one.text, "cancelled");
+  assertEquals(await head(dir), was);
 });
 
 Deno.test("startLead without leadTemplate or leadCwd names each one and reads nothing", async () => {
