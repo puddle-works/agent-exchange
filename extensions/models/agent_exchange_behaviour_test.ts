@@ -269,7 +269,10 @@ const SYN = (n: number, v: number) =>
 
 /** The owner's go-ahead that syn.md and the lead's task carry. */
 const GO_AHEAD = (n: number) =>
-  `The owner has asked for the build to start. Run start_building on #${n} (when it is agreed; one already building is fine) and go straight on into the build without asking first. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+  `The owner has asked for the build to start. Run start_building on #${n} and go straight on into the build without asking first. If #${n} isn't agreed, stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+/** What a lead's task adds when its request is already building. */
+const BUILDING_OK = (n: number) =>
+  `#${n} is already building, and the owner allows this lead to go on with it: skip start_building and build.`;
 const OLD_SENTENCE =
   "Starting the build (start_building) is a separate step that the owner chooses.";
 const NEXT_STEP = (n: number) =>
@@ -1556,12 +1559,15 @@ function leadHc(script: LeadHcScript = {}) {
   return { hc, calls, timeouts };
 }
 
-const TASK = (dir: string, v = 1) =>
+/** A lead's task; most fixtures' requests are already building. */
+const TASK = (dir: string, v = 1, building = true) =>
   `You are factory. The exchange is ${dir}. Your brief is ${
     HANDOFF(42, v)
-  }/syn.md. Use factory as the project name under out/. ${GO_AHEAD(42)}`;
+  }/syn.md. Use factory as the project name under out/. ${GO_AHEAD(42)}${
+    building ? ` ${BUILDING_OK(42)}` : ""
+  }`;
 
-const RUN_ARGS = (dir: string) => [
+const RUN_ARGS = (dir: string, building = true) => [
   "run",
   "--bg",
   "--json",
@@ -1575,7 +1581,7 @@ const RUN_ARGS = (dir: string) => [
   "--label",
   "handoff=request-42-v1",
   "claude-lead",
-  TASK(dir),
+  TASK(dir, 1, building),
 ];
 
 const commitsTouching = async (dir: string, path: string) =>
@@ -1606,7 +1612,7 @@ Deno.test("L2: a claimed handoff at Capture's agreed version starts one lead wit
       deps(dir, { hc, swamp }),
     );
     const runs = calls.filter((c) => c[0] === "run");
-    assertEquals(runs, [RUN_ARGS(dir)], status);
+    assertEquals(runs, [RUN_ARGS(dir, status === "building")], status);
     assertEquals(timeouts[calls.indexOf(runs[0])], 10_000, status);
   }
 });
@@ -2629,7 +2635,7 @@ const RUN_ARGS_V2 = (dir: string) => [
   ...RUN_ARGS(dir).slice(0, 11),
   "handoff=request-42-v2",
   "claude-lead",
-  TASK(dir, 2),
+  TASK(dir, 2, false),
 ];
 
 const filesOf = async (dir: string, rev: string) =>
@@ -2971,19 +2977,72 @@ Deno.test("O-R6: a request not agreed or building, or not in Capture, gets the w
   assertEquals(await count(dir), 1);
 });
 
-Deno.test("O-2A: a building request with no handoff is handed at its latest agreed version", async () => {
+Deno.test("#23: a building request with no handoff is refused, naming it; nothing is handed or started", async () => {
+  const dir = await exchange();
+  const before = await head(dir);
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, {
+      swamp: capture([{ ...R42, status: "building" }]).swamp,
+      hc: never,
+      herdrApp: never,
+    }),
+  );
+  assertEquals(answer.items, []);
+  assertStringIncludes(answer.text, "#42 Forty: two lines");
+  assertStringIncludes(answer.text, "is already being built");
+  assertStringIncludes(answer.text, "allowBuilding");
+  assertEquals(await head(dir), before);
+  assertEquals(await exists(`${dir}/${SYN(42, 2)}`), false);
+});
+
+Deno.test("#23: with allowBuilding a building request is handed at its latest agreed version and its lead may go on", async () => {
   const dir = await exchange();
   const one = oneDeps(dir, {
     swamp: capture([{ ...R42, status: "building" }]).swamp,
   });
   const answer = await handAndStartLead(
-    { number: 42 },
+    { number: 42, allowBuilding: true },
     leadSettings(dir),
     one.deps,
   );
   assert(await exists(`${dir}/${SYN(42, 2)}`));
   assertEquals(answer.items[0].terminal, "t9");
   assertEquals(answer.items[0].name, "request-42-v2");
+  const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
+  assertStringIncludes(task, GO_AHEAD(42));
+  assertStringIncludes(task, BUILDING_OK(42));
+});
+
+Deno.test("#23: an agreed request's lead is told to stop if it isn't agreed, with no building allowance", async () => {
+  const dir = await exchange();
+  const one = oneDeps(dir);
+  await handAndStartLead({ number: 42 }, leadSettings(dir), one.deps);
+  const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
+  assertStringIncludes(task, "If #42 isn't agreed, stop and tell the owner");
+  assertEquals(task.includes("already building"), false);
+  assertEquals(task.includes("one already building is fine"), false);
+  const syn = await Deno.readTextFile(`${dir}/${SYN(42, 2)}`);
+  assertEquals(syn.includes("already building"), false);
+});
+
+Deno.test("#23: a request this exchange already handed, now building, still gets its lead without the override", async () => {
+  for (const state of ["open", "claimed"] as const) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, state);
+    const one = oneDeps(dir, {
+      swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
+    });
+    const answer = await handAndStartLead(
+      { number: 42 },
+      leadSettings(dir),
+      one.deps,
+    );
+    assertEquals(answer.items[0]?.terminal, "t9", state);
+    const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
+    assertStringIncludes(task, BUILDING_OK(42), state);
+  }
 });
 
 Deno.test("O-R7: a live lead the window shows is named with its tab; nothing is started and no keep", async () => {

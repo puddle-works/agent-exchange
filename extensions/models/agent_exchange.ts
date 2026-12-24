@@ -121,6 +121,9 @@ export const HandAndStartLeadArgsSchema = z.object({
   number: z.number().int().min(1).describe(
     "The Capture request to hand to factory and start a factory lead on, such as 42.",
   ),
+  allowBuilding: z.boolean().default(false).describe(
+    "Hand over a request that Capture already shows as building, which another builder may be working on. Off by default.",
+  ),
 });
 /** Arguments for `invokeAndParse`, as Capture's review and stand-in workflows pass them. */
 export const InvokeArgsSchema = z.object({
@@ -884,7 +887,12 @@ const requestHandoff = (r: StoredRequest, version: number) =>
 
 /** The owner's go-ahead: in every new syn.md and every lead's first task. */
 function goAhead(number: number): string {
-  return `The owner has asked for the build to start. Run start_building on #${number} (when it is agreed; one already building is fine) and go straight on into the build without asking first. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+  return `The owner has asked for the build to start. Run start_building on #${number} and go straight on into the build without asking first. If #${number} isn't agreed, stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+}
+
+/** What a lead's task adds when its request is already building. */
+function buildingOk(number: number): string {
+  return `#${number} is already building, and the owner allows this lead to go on with it: skip start_building and build.`;
 }
 
 /** The phrase that starts a factory lead on #number. */
@@ -1857,7 +1865,7 @@ async function leadOn(
   const task =
     `You are factory. The exchange is ${dir}. Your brief is ${syn}. Use factory as the project name under out/. ${
       goAhead(number)
-    }`;
+    }${request!.status === "building" ? ` ${buildingOk(number)}` : ""}`;
   const ran = await deps.hc([
     "run",
     "--bg",
@@ -1979,12 +1987,17 @@ const notAgreed = (number: number) =>
  * what is left. It returns once hc has started the lead.
  */
 export async function handAndStartLead(
-  args: z.infer<typeof HandAndStartLeadArgsSchema>,
+  args: z.input<typeof HandAndStartLeadArgsSchema>,
   settings: GlobalArgs,
   deps: Deps = behaviour.deps(settings),
 ): Promise<Answer> {
   try {
-    return await handClaimAndLead(args.number, settings, deps);
+    return await handClaimAndLead(
+      args.number,
+      args.allowBuilding ?? false,
+      settings,
+      deps,
+    );
   } catch (e) {
     if (e instanceof Refused) return { items: [], text: e.message };
     throw e;
@@ -1993,6 +2006,7 @@ export async function handAndStartLead(
 
 async function handClaimAndLead(
   number: number,
+  allowBuilding: boolean,
   settings: GlobalArgs,
   deps: Deps,
 ): Promise<Answer> {
@@ -2023,6 +2037,15 @@ async function handClaimAndLead(
   });
 
   let state = await stateOf(`${settings.exchangeDir}/${path}`);
+  // A building request this exchange hasn't handed is another builder's.
+  if (state === null && request.status === "building" && !allowBuilding) {
+    return {
+      items: [],
+      text: `Nothing was started: request #${number} ${
+        oneLine(request.title)
+      } is already being built (Capture shows it as building), so it isn't handed to factory. To hand it over anyway, run handAndStartLead with allowBuilding: true.`,
+    };
+  }
   if (state === null) {
     try {
       const item = await hand(settings, deps, request, version);

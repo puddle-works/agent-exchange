@@ -34,26 +34,33 @@ Recipes ask for your yes before anything is written or started.
 - **"hand #42 to factory"**, **"start a factory lead on #42"**, **"start a
   factory lead for #42"** or **"start a factory lead looking at request 42"**
   (each with or without "#" and "request"): one phrase that gets #42 built.
-  Request #42 (agreed, or already building) is handed to factory at its latest
-  agreed version unless it is handed, the handoff is claimed unless it is
-  claimed, and a factory lead is started on it with its own tab in the Herdr
-  window. The answer names the lead's terminal and its tab, the handoff's
-  `syn.md` and the lead record's exchange commit. It returns as soon as the lead
-  has started; the lead goes on after the phrase's run ends. If a lead is
-  already live on it, the answer names that terminal and its tab (giving it a
-  tab if the window shows none) and starts nothing. If #42 isn't agreed, the
-  answer is "Nothing was started: request #42 isn't agreed, so it can't be
-  handed to factory." If the Herdr window isn't open, the lead still starts and
-  is recorded, and the answer gives `hc attach <terminal>` instead of a tab.
+  Request #42, if agreed, is handed to factory at its latest agreed version
+  unless it is handed, the handoff is claimed unless it is claimed, and a
+  factory lead is started on it with its own tab in the Herdr window. The answer
+  names the lead's terminal and its tab, the handoff's `syn.md` and the lead
+  record's exchange commit. It returns as soon as the lead has started; the lead
+  goes on after the phrase's run ends. If a lead is already live on it, the
+  answer names that terminal and its tab (giving it a tab if the window shows
+  none) and starts nothing. If #42 isn't agreed, the answer is "Nothing was
+  started: request #42 isn't agreed, so it can't be handed to factory." If
+  Capture already shows #42 as `building` and this exchange hasn't handed it,
+  someone else is building it: nothing is started and the answer says so (to
+  hand it over anyway, run `handAndStartLead` with `allowBuilding: true`). A
+  request this exchange handed, which its own lead has since moved to
+  `building`, is picked up again as usual. If the Herdr window isn't open, the
+  lead still starts and is recorded, and the answer gives `hc attach <terminal>`
+  instead of a tab.
 
 **Saying the phrase is your go-ahead to build.** The lead runs `start_building`
-on the request and goes straight on into the build without asking first. Its
-questions on the spec, and every approval before a merge, push, release or
-publish, still come to you in its tab. Every new handoff now carries this
-go-ahead in its `syn.md`, including one opened by `run` with a number or by
-pick-up, so a lead started on it later (by a phrase or by `/lead`) builds
-without asking. A lead started on an older handoff gets the go-ahead in its
-first task.
+on the request and goes straight on into the build without asking first. If the
+request isn't agreed, the lead stops and tells you instead of building. A lead
+on a request already `building` (its own earlier lead's, or one handed with
+`allowBuilding`) is told it may go on, and skips `start_building`. Its questions
+on the spec, and every approval before a merge, push, release or publish, still
+come to you in its tab. Every new handoff now carries this go-ahead in its
+`syn.md`, including one opened by `run` with a number or by pick-up, so a lead
+started on it later (by a phrase or by `/lead`) builds without asking. A lead
+started on an older handoff gets the go-ahead in its first task.
 
 If a step fails part way (handing, claiming or starting the lead), the steps
 done stay done and recorded, nothing later runs, and the answer says which step
@@ -300,16 +307,18 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   If that commit fails, the reply is still returned, and `commitError` says what
   went wrong, so a Capture review is not lost to an exchange hiccup.
 
-- `handAndStartLead(number)`, what the hand and start-lead recipes call. It
-  reads Capture's stored requests once. A request that is not `agreed` or
-  `building`, or not in Capture, gets the whenEmpty line with its number and
-  nothing is done. Otherwise, at Capture's latest agreed version V, in order,
-  each step only if it is still needed: hand it (`run`'s hand, the spec and
-  `syn.md` in one commit), claim the handoff (`syn-ack.md`, its own commit), and
-  run `startLead`'s lead step below with the requests already read (the lead
-  record in its own commit, and the tab). A closed handoff starts nothing. It
-  needs `leadTemplate` and `leadCwd`, and refuses before reading anything
-  without them.
+- `handAndStartLead(number, allowBuilding?)`, what the hand and start-lead
+  recipes call. It reads Capture's stored requests once. A request that is not
+  `agreed` or `building`, or not in Capture, gets the whenEmpty line with its
+  number and nothing is done. A `building` request with no handoff here is
+  refused, naming the request, unless `allowBuilding` is true (it is false by
+  default, and the recipes don't pass it). Otherwise, at Capture's latest agreed
+  version V, in order, each step only if it is still needed: hand it (`run`'s
+  hand, the spec and `syn.md` in one commit), claim the handoff (`syn-ack.md`,
+  its own commit), and run `startLead`'s lead step below with the requests
+  already read (the lead record in its own commit, and the tab). A closed
+  handoff starts nothing. It needs `leadTemplate` and `leadCwd`, and refuses
+  before reading anything without them.
 - `startLead(number)`, a lead on a claimed handoff on its own. It takes the
   highest version of `workspaces/factory/in/from-<sender>/request-<N>-v<V>/`,
   whatever its state, and starts nothing, saying why, when:
