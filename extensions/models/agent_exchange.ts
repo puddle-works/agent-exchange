@@ -262,6 +262,7 @@ async function exec(
   program: string,
   args: string[],
   timeoutMs: number,
+  env?: Record<string, string>,
 ): Promise<Ran> {
   const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
   try {
@@ -272,6 +273,7 @@ async function exec(
       stdout: "piped",
       stderr: "piped",
       signal: AbortSignal.timeout(timeoutMs),
+      env,
     }).output();
     return {
       code: out.code,
@@ -318,11 +320,133 @@ export function hcTimeoutMs(
     : (waitSeconds + 30) * 1000;
 }
 
+/**
+ * What every exchange git call runs without (AX-HOOK, ADR-0005): the global
+ * and system config, and any config passed in the environment. Settings in
+ * the exchange repo's own config still apply.
+ */
+const CUT_CONFIG: Record<string, string> = {
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_COUNT: "0",
+  GIT_CONFIG_PARAMETERS: "",
+};
+const IDENTITY_ENV: Array<[string, "user.name" | "user.email"]> = [
+  ["GIT_AUTHOR_NAME", "user.name"],
+  ["GIT_COMMITTER_NAME", "user.name"],
+  ["GIT_AUTHOR_EMAIL", "user.email"],
+  ["GIT_COMMITTER_EMAIL", "user.email"],
+];
+
+/**
+ * The exchange's git. Each call runs with the global and system config cut
+ * and hooks pinned off (`core.hooksPath=/dev/null`), and is refused when the
+ * exchange defines hooks of its own: a `hook.*` setting, a `core.hooksPath`,
+ * or a hook script in its hooks folder. The user's name and email are read
+ * once from the real config, before the cut, and passed back as
+ * GIT_AUTHOR_* and GIT_COMMITTER_*; ones already in the environment win.
+ */
+export function exchangeGit(dir: string, gitBin = "git"): Exec {
+  const cut = (
+    args: string[],
+    ms: number,
+    env: Record<string, string> = {},
+    pin = true,
+  ) =>
+    exec(
+      gitBin,
+      [
+        "-C",
+        dir,
+        ...(pin ? ["-c", "core.hooksPath=/dev/null"] : []),
+        ...args,
+      ],
+      ms,
+      { ...CUT_CONFIG, ...env },
+    );
+  let identity: Promise<Record<string, string>> | null = null;
+  const who = () =>
+    identity ??= (async () => {
+      const read = async (key: string) => {
+        const out = await exec(
+          gitBin,
+          ["-C", dir, "config", "--get", key],
+          GIT_TIMEOUT_MS,
+        );
+        return out.code === 0 ? out.stdout.trim() : "";
+      };
+      const values = {
+        "user.name": await read("user.name"),
+        "user.email": await read("user.email"),
+      };
+      const env: Record<string, string> = {};
+      for (const [name, key] of IDENTITY_ENV) {
+        if (values[key] && Deno.env.get(name) === undefined) {
+          env[name] = values[key];
+        }
+      }
+      return env;
+    })();
+  let hooksDir: Promise<string | null> | null = null;
+  const hooksFolder = () =>
+    hooksDir ??= cut(
+      ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+      GIT_TIMEOUT_MS,
+    ).then((out) => out.code === 0 ? `${out.stdout.trim()}/hooks` : null);
+  const refused = (why: string) => ({
+    code: 1,
+    stdout: "",
+    stderr:
+      `The exchange ${dir} has hooks of its own (${why}), so agent-exchange doesn't run git there. Remove them from the exchange; agent-exchange never runs hooks.`,
+  });
+  return async (args, timeoutMs) => {
+    const config = await cut(
+      [
+        "config",
+        "--show-scope",
+        "--get-regexp",
+        "^(hook\\..*|core\\.hookspath)$",
+      ],
+      GIT_TIMEOUT_MS,
+      {},
+      false,
+    ); // read-only, and the pin would list itself
+    if (config.code === 0 && config.stdout.trim()) {
+      const keys = config.stdout.trim().split("\n").map((l) =>
+        l.split(/\s+/)[1]
+      );
+      return refused(`git config ${[...new Set(keys)].join(", ")}`);
+    }
+    if (config.code !== 1 && config.code !== 0) {
+      return {
+        ...config,
+        stderr: `Can't tell whether the exchange ${dir} has hooks: ${
+          (config.stderr || config.stdout).trim().slice(0, 300)
+        }`,
+      };
+    }
+    const folder = await hooksFolder();
+    if (folder) {
+      try {
+        for await (const entry of Deno.readDir(folder)) {
+          if (entry.name.endsWith(".sample")) continue;
+          const info = await Deno.stat(`${folder}/${entry.name}`);
+          if (info.isFile && ((info.mode ?? 0) & 0o111) !== 0) {
+            return refused(`${folder}/${entry.name}`);
+          }
+        }
+      } catch (e) {
+        if (!(e instanceof Deno.errors.NotFound)) throw e;
+      }
+    }
+    return cut(args, timeoutMs ?? GIT_TIMEOUT_MS, await who());
+  };
+}
+
 function realDeps(settings: GlobalArgs): Deps {
   const waitSeconds = 60;
   return {
-    git: (args) =>
-      exec("git", ["-C", settings.exchangeDir, ...args], GIT_TIMEOUT_MS),
+    git: exchangeGit(settings.exchangeDir),
     swamp: (args) => exec("swamp", args, SWAMP_TIMEOUT_MS),
     hc: (args, timeoutMs) =>
       exec(settings.hcBin, args, hcTimeoutMs(args, timeoutMs, waitSeconds)),

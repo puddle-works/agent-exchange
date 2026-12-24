@@ -102,10 +102,34 @@ If a commit fails, the files it wrote are unstaged and removed unless they are
 already in `HEAD`, so the exchange is left as it was. History is only added to:
 no amend, reset or rebase.
 
-**Whose name is on the commits.** Commits use the exchange's own git identity,
-`user.name` and `user.email` in the exchange repo: the person whose desk runs
-the phrase. No `--author` is forced, even when puddlerouter runs a phrase inside
-a Claude Code session. The tool acts for its user, so it commits as them.
+**Whose name is on the commits.** Commits use your own git identity, `user.name`
+and `user.email` as git finds them for the exchange (its own config, your global
+config or an `includeIf` there): the person whose desk runs the phrase. They are
+read once and passed to git as `GIT_AUTHOR_*` and `GIT_COMMITTER_*`; ones
+already set in the environment win. No `--author` is forced, even when
+puddlerouter runs a phrase inside a Claude Code session. The tool acts for its
+user, so it commits as them.
+
+**Git runs without your global settings, and never runs hooks.** Every git call
+in the exchange runs with your global and system git config cut off
+(`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, and no config passed in
+the environment) and with hooks switched off (`core.hooksPath=/dev/null`), so a
+hook set up anywhere else on the machine can't run when a phrase commits. If the
+exchange has hooks of its own (a `hook.*` setting or `core.hooksPath` in its
+config, or a hook script in `.git/hooks` other than git's `.sample` files),
+agent-exchange refuses to run git there and says why; remove them. Settings in
+the exchange's own config still apply. What is cut, from your global and system
+config only:
+
+- `safe.directory`: an exchange owned by another user is refused by git.
+- commit signing (`commit.gpgsign`, `gpg.*`): exchange commits aren't signed
+  unless the exchange's own config asks for it.
+- credential helpers and `url.*.insteadOf`: the exchange has no remote, so
+  nothing uses them.
+- Git LFS and other filters, `core.editor`, `core.autocrlf` and the like.
+
+Why:
+[ADR-0005](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0005-exchange-git-runs-without-outside-config.md).
 
 ## The work queue (on a hub)
 
@@ -470,8 +494,11 @@ $DENO test --allow-read --allow-write --allow-run --allow-env extensions/models/
 ```
 
 The tests run real `git` in temp repos, each with its own identity, and fake
-swamp, hc and herdr-app. The queue's tests run its steps on a fixed clock with
-no swamp at all, and check that each queue workflow passes the run's login.
+swamp, hc and herdr-app. The hook tests plant hooks in a temp home and need git
+2.55 or newer, which first runs hooks set in config; set `TEST_GIT` to its path
+if the git on `PATH` is older, or they stop with a message saying so. The
+queue's tests run its steps on a fixed clock with no swamp at all, and check
+that each queue workflow passes the run's login.
 
 CI (`.github/workflows/ci.yml`) runs the tests and a publish dry run. The dry
 run needs two repository secrets, `SWAMP_API_KEY` and `SWAMP_SIGNIN_TOKEN`:
