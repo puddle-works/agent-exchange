@@ -64,6 +64,8 @@ async function exchange(): Promise<string> {
   await sh(dir, "config", "user.name", "Test Desk");
   await sh(dir, "config", "user.email", "desk@invalid");
   await sh(dir, "config", "commit.gpgsign", "false");
+  // The hooks some tests plant here run even where a global core.hooksPath is set.
+  await sh(dir, "config", "core.hooksPath", `${dir}/.git/hooks`);
   await Deno.writeTextFile(`${dir}/README.md`, "exchange\n");
   await sh(dir, "add", "README.md");
   await sh(dir, "commit", "-q", "-m", "start");
