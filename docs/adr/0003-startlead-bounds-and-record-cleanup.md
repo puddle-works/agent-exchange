@@ -41,12 +41,17 @@ changes.
   tool can still push a phrase past it. A guaranteed 15 s would need one
   deadline across Capture's read and `hc run` too, and that would cut normal
   runs short to cover a rare slow one.
-- A replaced record's old text is read before it is overwritten, and written
-  back directly if the commit fails, whether or not git's restore works.
+- A replaced record's old text is read before it is overwritten. If the commit
+  fails, the record is restored from git, which keeps a record the new lead
+  committed meanwhile; only if git can't restore it is the old text written back
+  directly.
 - After the retries, a record the lead wrote naming its own terminal is
   committed by `startLead` itself, and the lead is kept. If that commit fails
-  too, the lead is ended and that record removed. A record naming another
-  terminal is left alone.
+  too, `startLead` checks once more whether the lead has committed the record
+  itself, and keeps the lead if so. Otherwise the lead is ended and the record
+  is unstaged and removed, but only if it isn't in `HEAD`, so a committed record
+  is never deleted. A record naming another terminal is left alone.
+- `hc kill` and `hc rm`, when a lead is ended, are bounded at 3 s each.
 
 ## Consequences
 

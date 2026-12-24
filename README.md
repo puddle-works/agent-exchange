@@ -372,11 +372,14 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   lead but isn't committed after the retries is committed by startLead itself.
 
   **How long a phrase takes.** Normally about 2 s, well inside puddlerouter's 15
-  s. Every call is bounded: Capture's read 8 s, the `hc ls` and each `hc get`
-  before the start 3 s, `hc run` 10 s, the whole tab step 3 s, and a dialog's
-  screen read 3 s. So a slow `hc`, swamp or herdr-app can still push one phrase
-  past 15 s. Nothing unsafe follows: a cut before `hc run` has started nothing,
-  and a lead cut after it carries the handoff label, so the next phrase finds it
+  s. Every call is bounded: Capture's read 8 s, the `hc ls` and each `hc get` 3
+  s, `hc run` 10 s, the whole tab step 3 s, a dialog's screen read 3 s, and
+  `hc kill` and `hc rm` when a lead is ended 3 s each. The bound stops the
+  program it starts; if `hc` is a wrapper script, a process it started itself
+  can outlive the bound. So a slow `hc`, swamp or herdr-app can still push one
+  phrase past 15 s. Nothing unsafe follows: a cut before `hc run` has started
+  nothing, and a lead cut after it carries the handoff label, so the next phrase
+  finds it
   ([ADR-0003](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0003-startlead-bounds-and-record-cleanup.md)).
 
   **The tab.** Once the record is committed, the lead's terminal gets its own
@@ -390,10 +393,11 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   If `hc run` fails, times out or doesn't answer in JSON, the terminal is ended
   and removed by its name, and any terminal of that name still labelled for the
   handoff too. If the record can't be committed, the lead is ended and removed
-  and the exchange is left as it was: a record it was replacing gets its old
-  text back even when git can't restore it (a stuck `index.lock`), and a record
-  the lead wrote naming itself is removed. Either way the answer says nothing
-  was started.
+  and the exchange is left as it was: a record it was replacing is restored from
+  git, or gets its old text back when git can't restore it (a stuck
+  `index.lock`), and a record the lead wrote naming itself, never committed, is
+  removed. If the lead commits its own record meanwhile, that counts as recorded
+  and the lead is kept. Either way the answer says nothing was started.
 
   **A lead waiting at a dialog.** When `hc` reports the first message as not
   sent (for example, Claude Code's folder-trust prompt in a folder it hasn't

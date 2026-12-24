@@ -1526,14 +1526,15 @@ async function labelled(
 
 /** End and remove a terminal, by address or name; failures are ignored. */
 async function endTerminal(deps: Deps, terminal: string): Promise<void> {
-  await deps.hc(["kill", terminal, "--json"]);
-  await deps.hc(["rm", terminal, "--json"]);
+  await deps.hc(["kill", terminal, "--json"], LOOK_MS);
+  await deps.hc(["rm", terminal, "--json"], LOOK_MS);
 }
 
 /**
  * Write over a committed file and commit exactly it; returns the commit. If
- * the commit fails, the index is restored from HEAD and the file's old text is
- * written back, even when git can't restore it (a stuck index.lock).
+ * the commit fails, the file and the index are restored from HEAD, which may
+ * hold the new lead's own record by then. Only when git can't restore it (a
+ * stuck index.lock) is the file's old text written back.
  */
 async function commitReplacing(
   dir: string,
@@ -1550,8 +1551,8 @@ async function commitReplacing(
     return (await git(deps, ["rev-parse", "HEAD"])).trim();
   } catch (e) {
     await deps.git(["reset", "-q", "--", path]);
-    await deps.git(["checkout", "-q", "HEAD", "--", path]);
-    await Deno.writeTextFile(`${dir}/${path}`, old);
+    const back = await deps.git(["checkout", "-q", "HEAD", "--", path]);
+    if (back.code !== 0) await Deno.writeTextFile(`${dir}/${path}`, old);
     const why = e instanceof Error ? e.message : String(e);
     throw new Error(
       `The exchange commit failed, so nothing was recorded: ${why}`,
@@ -1627,15 +1628,25 @@ async function commitLeadRecord(
           await git(deps, ["commit", "-q", "-m", message, "--", record.path]);
           return (await git(deps, ["rev-parse", "HEAD"])).trim();
         } catch {
-          await deps.git([
-            "rm",
-            "--cached",
-            "-q",
-            "--ignore-unmatch",
-            "--",
-            record.path,
+          // The lead may have committed it meanwhile: then it is recorded.
+          const now = await recordedBy(deps, record.path, address);
+          if (now) return now;
+          const inHead = await deps.git([
+            "cat-file",
+            "-e",
+            `HEAD:${record.path}`,
           ]);
-          await Deno.remove(`${dir}/${record.path}`).catch(() => {});
+          if (inHead.code !== 0) {
+            await deps.git([
+              "rm",
+              "--cached",
+              "-q",
+              "--ignore-unmatch",
+              "--",
+              record.path,
+            ]);
+            await Deno.remove(`${dir}/${record.path}`).catch(() => {});
+          }
         }
       }
       throw e;

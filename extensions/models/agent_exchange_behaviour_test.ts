@@ -2404,7 +2404,8 @@ Deno.test("#9: a record the new lead wrote but never committed is committed for 
 });
 
 Deno.test("#9: when that commit fails too, the lead is ended and its record removed; another lead's record is left", async () => {
-  for (const named of ["t9", "t5"]) {
+  // F3: near-miss ids (t9x, t) are another lead's, not t9's.
+  for (const named of ["t9", "t5", "t9x", "t"]) {
     const dir = await exchange();
     await leadHandoff(dir, 42, 1, "claimed");
     const { hc, calls } = leadHc({
@@ -2524,6 +2525,191 @@ Deno.test("#12: the tab step shares one 3 s deadline across its herdr-app calls"
   assertEquals(hidden.timeouts, [3000, 2000, 1000]);
   assertEquals(slept, []);
   assertStringIncludes(live.text, "hc attach t7");
+
+  // F3: a first read that uses up the 3 s leaves no time for the keep.
+  const dir3 = await exchange();
+  await leadHandoff(dir3, 42, 1, "claimed");
+  await oldRecord(dir3, "t7");
+  const slow = fakeHerdr({ ls: [windowShowing()] });
+  const spent: Exec = (args, ms) => {
+    clock += 3000;
+    return slow.herdrApp(args, ms);
+  };
+  const out = await startLead(
+    { number: 42 },
+    leadSettings(dir3),
+    deps(dir3, {
+      hc: leadHc({ get: (t) => terminalAt(t, ["claude"]) }).hc,
+      swamp,
+      herdrApp: spent,
+      now,
+      sleep,
+    }),
+  );
+  assertEquals(slow.calls, [["ls"]]);
+  assertStringIncludes(out.text, "hc attach t7");
+});
+
+/** A git whose commit of the lead record fails once the lead has committed it. */
+const LOCKED = (dir: string) => ({
+  code: 128,
+  stdout: "",
+  stderr: `fatal: Unable to create '${dir}/.git/index.lock': File exists.`,
+});
+
+Deno.test("F1: when the lead commits its own record first and startLead's commit is refused, the lead is kept and HEAD's record stays", async () => {
+  for (const mode of ["lock-once", "hook-refuses"]) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    await oldRecord(dir, "t7");
+    const { hc, calls } = leadHc();
+    const real = realGit(dir);
+    let commits = 0;
+    const git: Exec = async (args) => {
+      if (args[0] === "commit") {
+        if (++commits === 1) {
+          await Deno.writeTextFile(
+            `${dir}/${RECORD(42, 1)}`,
+            "terminal: t9\nlead's own record\n",
+          );
+          await sh(dir, "add", "--", RECORD(42, 1));
+          await sh(dir, "commit", "-q", "-m", "lead", "--", RECORD(42, 1));
+          if (mode === "lock-once") return LOCKED(dir);
+        }
+        if (mode === "hook-refuses") {
+          return { code: 1, stdout: "", stderr: "pre-commit hook refused" };
+        }
+      }
+      return real(args);
+    };
+    const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+    const answer = await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { git, hc, swamp, sleep: () => Promise.resolve() }),
+    );
+    assertEquals(answer.items[0]?.terminal, "t9", mode);
+    assertEquals(calls.filter((c) => c[0] === "kill"), [], mode);
+    assertEquals(await firstLine(dir, RECORD(42, 1)), "terminal: t9", mode);
+    assertEquals(await porcelain(dir), "", mode);
+  }
+});
+
+Deno.test("F2: when the lead commits its record during startLead's fallback commit, the lead is kept and nothing is deleted", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc, calls } = leadHc({
+    onRun: async () => {
+      await Deno.mkdir(`${dir}/workspaces/factory/out/factory`, {
+        recursive: true,
+      });
+      await Deno.writeTextFile(
+        `${dir}/${RECORD(42, 1)}`,
+        "terminal: t9\nClaude Code lead, now, brief x\n",
+      );
+    },
+  });
+  const real = realGit(dir);
+  const git: Exec = async (args) => {
+    if (args[0] === "commit") {
+      // The lead's own add and commit win the lock.
+      await sh(dir, "add", "--", RECORD(42, 1));
+      await sh(dir, "commit", "-q", "-m", "lead claims", "--", RECORD(42, 1));
+      return LOCKED(dir);
+    }
+    return real(args);
+  };
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { git, hc, swamp, sleep: () => Promise.resolve() }),
+  );
+  assertEquals(answer.items[0]?.terminal, "t9");
+  assertEquals(calls.filter((c) => c[0] === "kill"), []);
+  assertEquals(await firstLine(dir, RECORD(42, 1)), "terminal: t9");
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("F2: a record in HEAD is never deleted, even when the lead has changed it since", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc } = leadHc({
+    onRun: async () => {
+      await Deno.mkdir(`${dir}/workspaces/factory/out/factory`, {
+        recursive: true,
+      });
+      await Deno.writeTextFile(
+        `${dir}/${RECORD(42, 1)}`,
+        "terminal: t9\nClaude Code lead, now, brief x\n",
+      );
+    },
+  });
+  const real = realGit(dir);
+  let commits = 0;
+  const git: Exec = async (args) => {
+    if (args[0] === "commit") {
+      if (++commits === 1) {
+        // The lead commits its record, then keeps writing to it.
+        await sh(dir, "add", "--", RECORD(42, 1));
+        await sh(dir, "commit", "-q", "-m", "lead claims", "--", RECORD(42, 1));
+        await Deno.writeTextFile(
+          `${dir}/${RECORD(42, 1)}`,
+          "terminal: t9\nClaude Code lead, now, brief x\nmore\n",
+        );
+      }
+      return LOCKED(dir);
+    }
+    return real(args);
+  };
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { git, hc, swamp, sleep: () => Promise.resolve() }),
+  );
+  assert(await exists(`${dir}/${RECORD(42, 1)}`));
+  assertEquals(await porcelain(dir), ` M ${RECORD(42, 1)}\n`);
+});
+
+Deno.test("F3: when the fallback's add works but its commit fails, the lead's record is unstaged and removed", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const { hc, calls, timeouts } = leadHc({
+    onRun: async () => {
+      await Deno.mkdir(`${dir}/workspaces/factory/out/factory`, {
+        recursive: true,
+      });
+      await Deno.writeTextFile(
+        `${dir}/${RECORD(42, 1)}`,
+        "terminal: t9\nClaude Code lead, now, brief x\n",
+      );
+    },
+  });
+  const real = realGit(dir);
+  const git: Exec = (args) =>
+    args[0] === "commit"
+      ? Promise.resolve({ code: 1, stdout: "", stderr: "hook refused" })
+      : real(args);
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { git, hc, swamp, sleep: () => Promise.resolve() }),
+  );
+  assertEquals(answer.items, []);
+  assertEquals(calls.filter((c) => c[0] === "kill"), [[
+    "kill",
+    "t9",
+    "--json",
+  ]]);
+  assertEquals(await exists(`${dir}/${RECORD(42, 1)}`), false);
+  assertEquals(await porcelain(dir), "");
+  // F4: ending the lead is bounded too.
+  const ends = calls.flatMap((c, i) =>
+    c[0] === "kill" || c[0] === "rm" ? [timeouts[i]] : []
+  );
+  assertEquals(ends, [3000, 3000]);
 });
 
 Deno.test("startLead without leadTemplate or leadCwd names each one and reads nothing", async () => {
