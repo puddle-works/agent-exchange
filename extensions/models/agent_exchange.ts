@@ -289,6 +289,8 @@ const HC_TIMEOUT_MS = 30_000;
 const START_TIMEOUT_MS = 10_000;
 /** Every call after a lead's `hc run`: herdr-app's ls and keep, a screen read. */
 const AFTER_START_MS = 3000;
+/** startLead's `hc ls` and each `hc get`, before and after its `hc run`. */
+const LOOK_MS = 3000;
 /** How long to wait before reading the window once more after a keep. */
 const RELIST_MS = 500;
 
@@ -1454,7 +1456,7 @@ async function newestRequestHandoff(
 
 /** Whether a Herdr terminal holds a live agent, as `/lead` tests it. */
 async function isLive(deps: Deps, address: string): Promise<boolean> {
-  const out = await deps.hc(["get", address, "--json"]);
+  const out = await deps.hc(["get", address, "--json"], LOOK_MS);
   if (out.code === 3 || out.stderr.includes('"not_found"')) return false;
   const why = (out.stderr || out.stdout).trim().slice(0, 300);
   if (out.code !== 0) {
@@ -1482,7 +1484,7 @@ async function labelled(
   deps: Deps,
   label: string,
 ): Promise<Array<{ address: string; name?: string }>> {
-  const out = await deps.hc(["ls", "--json", "--label", label]);
+  const out = await deps.hc(["ls", "--json", "--label", label], LOOK_MS);
   if (out.code !== 0) throw failed("hc ls", out);
   try {
     const terminals = JSON.parse(out.stdout).terminals;
@@ -1503,7 +1505,8 @@ async function endTerminal(deps: Deps, terminal: string): Promise<void> {
 
 /**
  * Write over a committed file and commit exactly it; returns the commit. If
- * the commit fails, the file and the index are restored from HEAD.
+ * the commit fails, the index is restored from HEAD and the file's old text is
+ * written back, even when git can't restore it (a stuck index.lock).
  */
 async function commitReplacing(
   dir: string,
@@ -1512,6 +1515,7 @@ async function commitReplacing(
   text: string,
   message: string,
 ): Promise<string> {
+  const old = await Deno.readTextFile(`${dir}/${path}`);
   try {
     await Deno.writeTextFile(`${dir}/${path}`, text);
     await git(deps, ["add", "--", path]);
@@ -1520,6 +1524,7 @@ async function commitReplacing(
   } catch (e) {
     await deps.git(["reset", "-q", "--", path]);
     await deps.git(["checkout", "-q", "HEAD", "--", path]);
+    await Deno.writeTextFile(`${dir}/${path}`, old);
     const why = e instanceof Error ? e.message : String(e);
     throw new Error(
       `The exchange commit failed, so nothing was recorded: ${why}`,
@@ -1543,11 +1548,27 @@ async function recordedBy(
   return log.code === 0 && log.stdout.trim() ? log.stdout.trim() : null;
 }
 
+/** Whether an uncommitted lead record at `path` names terminal `address`. */
+async function writtenBy(
+  dir: string,
+  path: string,
+  address: string,
+): Promise<boolean> {
+  try {
+    const first = (await Deno.readTextFile(`${dir}/${path}`)).split("\n")[0];
+    return RECORD_LINE.exec(first)?.[1] === address;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Commit the lead record. The new lead may be committing the same record at
  * the same moment: git's index.lock and a record written but not yet
  * committed are retried, and a record already committed naming this lead
- * counts as recorded.
+ * counts as recorded. A record the lead wrote but still hasn't committed after
+ * the retries is committed here; if that fails too, the record is removed, so
+ * none is left naming a lead that is about to be ended.
  */
 async function commitLeadRecord(
   dir: string,
@@ -1569,8 +1590,28 @@ async function commitLeadRecord(
       const why = e instanceof Error ? e.message : String(e);
       const busy = why.includes("index.lock") ||
         why.includes("already exists in the exchange");
-      if (!busy || attempt >= RETRIES) throw e;
-      await sleep(1000);
+      if (busy && attempt < RETRIES) {
+        await sleep(1000);
+        continue;
+      }
+      if (!record.replacing && await writtenBy(dir, record.path, address)) {
+        try {
+          await git(deps, ["add", "--", record.path]);
+          await git(deps, ["commit", "-q", "-m", message, "--", record.path]);
+          return (await git(deps, ["rev-parse", "HEAD"])).trim();
+        } catch {
+          await deps.git([
+            "rm",
+            "--cached",
+            "-q",
+            "--ignore-unmatch",
+            "--",
+            record.path,
+          ]);
+          await Deno.remove(`${dir}/${record.path}`).catch(() => {});
+        }
+      }
+      throw e;
     }
   }
 }
@@ -1588,8 +1629,12 @@ interface Place {
  * read with `herdr-app ls`, or null when no tab holds it. Throws when
  * herdr-app can't list the window (it isn't open, or herdr-app is missing).
  */
-async function tabOf(deps: Deps, address: string): Promise<string | null> {
-  const out = await deps.herdrApp(["ls"], AFTER_START_MS);
+async function tabOf(
+  deps: Deps,
+  address: string,
+  timeoutMs: number,
+): Promise<string | null> {
+  const out = await deps.herdrApp(["ls"], timeoutMs);
   if (out.code !== 0) throw failed("herdr-app ls", out);
   let spaces: unknown;
   try {
@@ -1617,8 +1662,9 @@ async function tabOf(deps: Deps, address: string): Promise<string | null> {
  * Give terminal `address` its own tab in the Herdr window with
  * `herdr-app do terminal.keep`, and read back where the window shows it.
  * With `look`, the window is read first and a terminal it already shows
- * gets no keep. Every call is bounded at 3 s, with at most one more read
- * after 0.5 s. It never throws: a lead runs whether or not it has a tab.
+ * gets no keep. Its calls share one 3 s deadline, with at most one more read
+ * after 0.5 s if there is time left. It never throws: a lead runs whether or
+ * not it has a tab.
  */
 async function showInTab(
   deps: Deps,
@@ -1627,9 +1673,15 @@ async function showInTab(
 ): Promise<Place> {
   const sleep = deps.sleep ??
     ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const deadline = deps.now().getTime() + AFTER_START_MS;
+  const left = () => {
+    const ms = deadline - deps.now().getTime();
+    if (ms <= 0) throw new Error("herdr-app ran out of its 3 s");
+    return ms;
+  };
   try {
     if (look) {
-      const tab = await tabOf(deps, address);
+      const tab = await tabOf(deps, address, left());
       if (tab) return { tab };
     }
     const kept = await deps.herdrApp([
@@ -1639,12 +1691,12 @@ async function showInTab(
       address,
       "--place",
       "tab",
-    ], AFTER_START_MS);
+    ], left());
     if (kept.code !== 0) throw failed("herdr-app terminal.keep", kept);
-    let tab = await tabOf(deps, address);
-    if (!tab) {
+    let tab = await tabOf(deps, address, left());
+    if (!tab && deadline - deps.now().getTime() > RELIST_MS) {
       await sleep(RELIST_MS);
-      tab = await tabOf(deps, address);
+      tab = await tabOf(deps, address, left());
     }
     return tab ? { tab } : {
       tab: null,
@@ -2055,7 +2107,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.23.1",
+  version: "2026.12.24.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -2092,6 +2144,12 @@ export const model = {
       toVersion: "2026.12.23.1",
       description:
         "The package adds a separate work queue type for a swamp serve hub. This behavior and its settings are unchanged.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.1",
+      description:
+        "startLead bounds its hc ls and hc get at 3 s, shares one 3 s deadline across the tab step, and never leaves a lead record naming a lead it ended. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

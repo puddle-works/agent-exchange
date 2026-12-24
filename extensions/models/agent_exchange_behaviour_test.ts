@@ -2177,6 +2177,195 @@ Deno.test("G5: a record the new lead has written but not yet committed is waited
   assertEquals(await porcelain(dir), "");
 });
 
+/** A git whose index.lock never clears: add, commit, reset and checkout fail. */
+function lockedGit(dir: string): Exec {
+  const real = realGit(dir);
+  return (args) =>
+    ["add", "commit", "reset", "checkout"].includes(args[0])
+      ? Promise.resolve({
+        code: 128,
+        stdout: "",
+        stderr:
+          `fatal: Unable to create '${dir}/.git/index.lock': File exists.`,
+      })
+      : real(args);
+}
+
+Deno.test("#8: a replaced record is written back even when index.lock never clears", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const old = await Deno.readTextFile(`${dir}/${RECORD(42, 1)}`);
+  const { hc, calls } = leadHc();
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, {
+      git: lockedGit(dir),
+      hc,
+      swamp,
+      sleep: () => Promise.resolve(),
+    }),
+  );
+  assertEquals(answer.items, []);
+  assertEquals(
+    calls.filter((c) => c[0] === "kill" || c[0] === "rm"),
+    [["kill", "t9", "--json"], ["rm", "t9", "--json"]],
+  );
+  assertEquals(await Deno.readTextFile(`${dir}/${RECORD(42, 1)}`), old);
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("#9: a record the new lead wrote but never committed is committed for it, and the lead kept", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const leadText = "terminal: t9\nClaude Code lead, now, brief x\n";
+  const { hc, calls } = leadHc({
+    onRun: async () => {
+      await Deno.mkdir(`${dir}/workspaces/factory/out/factory`, {
+        recursive: true,
+      });
+      await Deno.writeTextFile(`${dir}/${RECORD(42, 1)}`, leadText);
+    },
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp, sleep: () => Promise.resolve() }),
+  );
+  assertEquals(answer.items[0]?.terminal, "t9");
+  assertEquals(answer.items[0]?.commit, await head(dir));
+  assertEquals(calls.filter((c) => c[0] === "kill"), []);
+  assertEquals(await commitsTouching(dir, RECORD(42, 1)), 1);
+  assertEquals(await Deno.readTextFile(`${dir}/${RECORD(42, 1)}`), leadText);
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("#9: when that commit fails too, the lead is ended and its record removed; another lead's record is left", async () => {
+  for (const named of ["t9", "t5"]) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    const { hc, calls } = leadHc({
+      onRun: async () => {
+        await Deno.mkdir(`${dir}/workspaces/factory/out/factory`, {
+          recursive: true,
+        });
+        await Deno.writeTextFile(
+          `${dir}/${RECORD(42, 1)}`,
+          `terminal: ${named}\nClaude Code lead, now, brief x\n`,
+        );
+      },
+    });
+    const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+    const answer = await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, {
+        git: lockedGit(dir),
+        hc,
+        swamp,
+        sleep: () => Promise.resolve(),
+      }),
+    );
+    assertEquals(answer.items, [], named);
+    assertEquals(
+      calls.filter((c) => c[0] === "kill"),
+      [["kill", "t9", "--json"]],
+      named,
+    );
+    assertEquals(
+      await exists(`${dir}/${RECORD(42, 1)}`),
+      named !== "t9",
+      named,
+    );
+  }
+});
+
+Deno.test("#10: startLead's hc ls and hc get are bounded at 3 s", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  await oldRecord(dir, "t7");
+  const { hc, calls, timeouts } = leadHc({
+    get: (t) => terminalAt(t, ["zsh"]),
+    ls: [[lsEntry("t8", "old-lead")]],
+  });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc, swamp }),
+  );
+  assertEquals(answer.items[0]?.terminal, "t9");
+  const before = calls.slice(0, calls.findIndex((c) => c[0] === "run"));
+  assertEquals(before.map((c) => c.slice(0, 2)), [
+    ["get", "t7"],
+    ["ls", "--json"],
+    ["get", "t8"],
+  ]);
+  assertEquals(timeouts.slice(0, before.length), [3000, 3000, 3000]);
+});
+
+Deno.test("#12: the tab step shares one 3 s deadline across its herdr-app calls", async () => {
+  // Each herdr-app call takes 1 s and each pause takes its length.
+  let clock = Date.parse("2026-12-03T16:00:00.000Z");
+  const now = () => new Date(clock);
+  const timed = (h: ReturnType<typeof fakeHerdr>): Exec => (args, ms) => {
+    clock += 1000;
+    return h.herdrApp(args, ms);
+  };
+  const slept: number[] = [];
+  const sleep = (ms: number) => {
+    slept.push(ms);
+    clock += ms;
+    return Promise.resolve();
+  };
+
+  // A new lead: keep, ls (not listed yet), 0.5 s, ls once more.
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const late = fakeHerdr({ ls: [windowShowing()] });
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, {
+      hc: leadHc().hc,
+      swamp,
+      herdrApp: timed(late),
+      now,
+      sleep,
+    }),
+  );
+  assertEquals(late.calls, [KEEP("t9"), ["ls"], ["ls"]]);
+  assertEquals(late.timeouts, [3000, 2000, 500]);
+  assertEquals(slept, [500]);
+  assertStringIncludes(answer.text, "hc attach t9");
+
+  // A live lead the window doesn't show: ls, keep, ls, and no time to re-read.
+  const dir2 = await exchange();
+  await leadHandoff(dir2, 42, 1, "claimed");
+  await oldRecord(dir2, "t7");
+  const hidden = fakeHerdr({ ls: [windowShowing()] });
+  slept.length = 0;
+  const live = await startLead(
+    { number: 42 },
+    leadSettings(dir2),
+    deps(dir2, {
+      hc: leadHc({ get: (t) => terminalAt(t, ["claude"]) }).hc,
+      swamp,
+      herdrApp: timed(hidden),
+      now,
+      sleep,
+    }),
+  );
+  assertEquals(hidden.calls, [["ls"], KEEP("t7"), ["ls"]]);
+  assertEquals(hidden.timeouts, [3000, 2000, 1000]);
+  assertEquals(slept, []);
+  assertStringIncludes(live.text, "hc attach t7");
+});
+
 Deno.test("startLead without leadTemplate or leadCwd names each one and reads nothing", async () => {
   const dir = await exchange();
   await leadHandoff(dir, 42, 1, "claimed");
@@ -2293,7 +2482,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.23.1");
+  assertEquals(model.version, "2026.12.24.1");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -2325,7 +2514,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.23.1 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.24.1 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -2341,9 +2530,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.23.1 with its setti
     "2026.12.09.1",
     "2026.12.18.1",
     "2026.12.18.2",
+    "2026.12.23.1",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.23.1");
+  assertEquals(model.version, "2026.12.24.1");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -3022,4 +3212,7 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
   // 2026.12.23.1 adds the queue type beside this one and changes no setting.
   assertEquals(upgrades[5].toVersion, "2026.12.23.1");
   assertEquals(upgrades[5].upgradeAttributes({ ...old }), old);
+  // 2026.12.24.1 changes how startLead runs, not its settings.
+  assertEquals(upgrades[6].toVersion, "2026.12.24.1");
+  assertEquals(upgrades[6].upgradeAttributes({ ...old }), old);
 });

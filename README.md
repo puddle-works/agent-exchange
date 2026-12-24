@@ -332,26 +332,36 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   `hc run --bg --json --no-parent --name factory-lead-<N>-<random> --cwd <leadCwd> --label role=lead --label handoff=request-<N>-v<V> <leadTemplate> "<task>"`,
   whose task is "You are factory. The exchange is <exchangeDir>. Your brief is
   <syn.md>. Use factory as the project name under out/." followed by the owner's
-  go-ahead to build. That call has 10 s, so a phrase stays inside puddlerouter's
-  15 s. It never waits for, ends or answers the lead. It commits the lead record
-  by itself; the new lead may write the same record as it claims, so git's
-  `index.lock` and a record the lead has written but not yet committed are
-  retried (3 times, 1 s apart), and a record already committed naming this lead
-  counts as recorded.
+  go-ahead to build. That call has 10 s. It never waits for, ends or answers the
+  lead. It commits the lead record by itself; the new lead may write the same
+  record as it claims, so git's `index.lock` and a record the lead has written
+  but not yet committed are retried (3 times, 1 s apart), and a record already
+  committed naming this lead counts as recorded. A record that still names this
+  lead but isn't committed after the retries is committed by startLead itself.
+
+  **How long a phrase takes.** Normally about 2 s, well inside puddlerouter's 15
+  s. Every call is bounded: Capture's read 8 s, the `hc ls` and each `hc get`
+  before the start 3 s, `hc run` 10 s, the whole tab step 3 s, and a dialog's
+  screen read 3 s. So a slow `hc`, swamp or herdr-app can still push one phrase
+  past 15 s. Nothing unsafe follows: a cut before `hc run` has started nothing,
+  and a lead cut after it carries the handoff label, so the next phrase finds it
+  ([ADR-0003](docs/adr/0003-startlead-bounds-and-record-cleanup.md)).
 
   **The tab.** Once the record is committed, the lead's terminal gets its own
   tab: `herdr-app do terminal.keep --terminal <address> --place tab`, then
   `herdr-app ls` to read back the tab the window shows it in ("<space> /
-  <tab>"), once more after 0.5 s if it isn't listed yet. Each herdr-app call has
-  3 s. When herdr-app fails (the window isn't open), or the window still doesn't
-  list the terminal, the lead keeps running, its record stays, and the answer
-  gives `hc attach <address>` instead of a tab.
+  <tab>"), once more after 0.5 s if it isn't listed yet and there is time left.
+  Those herdr-app calls share 3 s. When herdr-app fails (the window isn't open),
+  or the window still doesn't list the terminal, the lead keeps running, its
+  record stays, and the answer gives `hc attach <address>` instead of a tab.
 
   If `hc run` fails, times out or doesn't answer in JSON, the terminal is ended
   and removed by its name, and any terminal of that name still labelled for the
   handoff too. If the record can't be committed, the lead is ended and removed
-  and the exchange is left as it was. Either way the answer says nothing was
-  started.
+  and the exchange is left as it was: a record it was replacing gets its old
+  text back even when git can't restore it (a stuck `index.lock`), and a record
+  the lead wrote naming itself is removed. Either way the answer says nothing
+  was started.
 
   **A lead waiting at a dialog.** When `hc` reports the first message as not
   sent (for example, Claude Code's folder-trust prompt in a folder it hasn't
