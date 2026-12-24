@@ -2453,7 +2453,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.24.2",
+  version: "2026.12.24.3",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -2502,6 +2502,12 @@ export const model = {
       toVersion: "2026.12.24.2",
       description:
         "handAndStartLead refuses a request another builder is building unless allowBuilding is passed, and invokeAndParse fails a reply first seen after its deadline. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.24.3",
+      description:
+        "Exchange git runs without global or system config and refuses the exchange's own hooks, and cancel stops a withdrawn handoff. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
