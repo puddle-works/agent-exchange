@@ -96,3 +96,21 @@ to run on a shared swamp serve hub (Reservoir). It has five methods, each also a
 - Any login with `read` on the queue's data can read every job, including claim
   ids. That is safe because a claim id is useless from another login, but jobs
   shouldn't carry secrets.
+
+## Decided since
+
+On 24 Dec 2026 the owner settled where the hub runs and how Amp uses the queue.
+Capture's
+[ADR-0040](https://github.com/puddle-works/puddleworks-capture/blob/main/docs/adr/0040-amp-reaches-the-hub-on-the-capture-box.md)
+records the whole route. For this package it means:
+
+- **Amp threads claim with a 60-minute lease (AMPBEAT (a)).** Each Amp thread
+  sends its own `alive` heartbeat between its steps. Nothing on the hub watches
+  threads, so a thread that stops frees its job when its lease runs out. How a
+  blocked Amp thread is spotted is decided later.
+- **Building is the lock until the hub is live (AXSYNC-3 (a)).** This is
+  interim. Until then, Capture's Building status is the shared signal between
+  Herdr and Amp, and the queue isn't used for real work. Once the hub is live, a
+  tool claims the job here first, then marks the request Building.
+- **The Git exchange is Herdr's alone** until herdr-agent moves onto the queue.
+  Then it retires.
