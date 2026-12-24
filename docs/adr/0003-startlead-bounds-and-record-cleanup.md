@@ -1,4 +1,4 @@
-# 0003: startLead bounds every call, and never leaves a record naming an ended lead
+# 0003: startLead bounds every call, and never leaves an uncommitted record naming a lead it ended
 
 ## Status
 
@@ -50,7 +50,9 @@ changes.
   too, `startLead` checks once more whether the lead has committed the record
   itself, and keeps the lead if so. Otherwise the lead is ended and the record
   is unstaged and removed, but only if it isn't in `HEAD`, so a committed record
-  is never deleted. A record naming another terminal is left alone.
+  is never deleted. If the lead committed its record and then changed it again,
+  that committed record stays, naming the ended lead; the next `startLead` finds
+  it not live and replaces it. A record naming another terminal is left alone.
 - `hc kill` and `hc rm`, when a lead is ended, are bounded at 3 s each.
 
 ## Consequences
