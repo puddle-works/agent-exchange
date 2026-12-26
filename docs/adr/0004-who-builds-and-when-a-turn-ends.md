@@ -32,9 +32,10 @@ you".
   every path in this exchange claims before it moves a request to `building`, so
   building with an open handoff means another builder ran `start_building`. A
   request whose handoff here is claimed, and which pick-up or its own lead has
-  since moved to `building`, is led as before. A lead's brief tells it to stop
-  if its request isn't agreed; a lead on a `building` request is told it may go
-  on.
+  since moved to `building`, is led as before, so long as Capture's record shows
+  the owner (`captureAs`) moved it there; otherwise it is refused the same way
+  (Y556 a, after review round 4). A lead's brief tells it to stop if its request
+  isn't agreed; a lead on a `building` request is told it may go on.
 - A reply first seen after the deadline, in the reply file or on the screen,
   fails the turn, so no verdict is committed from it. The default's clock keeps
   starting before `hc run`. `wallTimeoutMs` runs from 1 s to 1 hour.

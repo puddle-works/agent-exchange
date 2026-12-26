@@ -1048,8 +1048,28 @@ const StoredRequestSchema = z.object({
   agreements: z.array(
     z.object({ specVersion: z.number().int(), agreedAt: z.string() }).loose(),
   ).default([]),
+  participants: z.array(
+    z.object({ userId: z.string().optional(), email: z.string().nullish() })
+      .loose(),
+  ).default([]),
+  transitions: z.array(
+    z.object({ to: z.string().optional(), by: z.string().optional() }).loose(),
+  ).default([]),
 }).loose();
 type StoredRequest = z.infer<typeof StoredRequestSchema>;
+
+/**
+ * Whether Capture's last move of the request to building was made as
+ * captureAs (Y556). No record of it counts as another builder's.
+ */
+function builtByOwner(r: StoredRequest, captureAs: string): boolean {
+  const me = r.participants.find((p) =>
+    typeof p.email === "string" &&
+    p.email.toLowerCase() === captureAs.toLowerCase()
+  )?.userId;
+  const last = r.transitions.filter((t) => t.to === "building").at(-1);
+  return Boolean(me && last && last.by === me);
+}
 
 /** The version a request is agreed at now, or null when it is not agreed. */
 function agreedVersion(r: StoredRequest): number | null {
@@ -1254,32 +1274,40 @@ async function markBuilding(
     taken: false,
     line: `Capture didn't move #${request.number} to building: ${why}`,
   });
-  if (out.code === -1) {
-    return {
-      building: false,
-      taken: false,
-      line: `Capture may not have moved #${request.number} to building: ${
-        reason(out)
-      }. Check its status before building.`,
-    };
-  }
   if (out.code !== 0) {
-    // Read Capture again: building now means another builder won the race
-    // between this exchange's read and its start_building (Y526).
-    let now: string | undefined;
+    // Read Capture again (Y526, Y556): building now means either this call's
+    // write landed before a timeout, or another builder won the race between
+    // this exchange's read and its start_building.
+    let now: StoredRequest | undefined;
     try {
       now = (await storedRequests(settings, deps)).find((r) =>
         r.id === request.id
-      )?.status;
+      );
     } catch {
       now = undefined;
     }
-    if (now === "building") {
+    if (now?.status === "building") {
+      if (builtByOwner(now, settings.captureAs)) {
+        return {
+          building: true,
+          taken: false,
+          line: `Capture now shows #${request.number} as building.`,
+        };
+      }
       return {
         building: false,
         taken: true,
         line:
-          `Another builder moved #${request.number} to building first, so this exchange won't build it. The claim on ${handoff} stays, and while it does, "start a factory lead for #${request.number}" would lead that builder's build. Unless you mean to, cancel it: swamp behavior run agent-exchange-model cancel --input to=${RECIPIENT} --input handoff=${handoff} --input reason=<why>`,
+          `Another builder moved #${request.number} to building first, so this exchange won't build it. The claim on ${handoff} stays. Cancel it unless you mean to build #${request.number}: swamp behavior run agent-exchange-model cancel --input to=${RECIPIENT} --input handoff=${handoff} --input reason=<why>. To build it anyway, run handAndStartLead with allowBuilding: true.`,
+      };
+    }
+    if (out.code === -1) {
+      return {
+        building: false,
+        taken: false,
+        line: `Capture may not have moved #${request.number} to building: ${
+          reason(out)
+        }. Check its status before building.`,
       };
     }
     return not(reason(out));
@@ -2520,6 +2548,19 @@ async function handClaimAndLead(
       text: `Nothing was started: request #${number} ${
         oneLine(request.title)
       } is already being built (Capture shows it as building) and this exchange hasn't claimed it, so it isn't handed, claimed or given a lead. To hand it over anyway, run handAndStartLead with allowBuilding: true.`,
+    };
+  }
+  // A claimed handoff on a request someone else moved to building (Y556): the
+  // claim is this exchange's, but the build isn't.
+  if (
+    state === "claimed" && request.status === "building" && !allowBuilding &&
+    !builtByOwner(request, settings.captureAs)
+  ) {
+    return {
+      items: [],
+      text: `Nothing was started: request #${number} ${
+        oneLine(request.title)
+      } is building in Capture, but Capture's record isn't building it as you, so another builder has it. The claim on ${path} stays. Cancel it unless you mean to build #${number}: swamp behavior run agent-exchange-model cancel --input to=${RECIPIENT} --input handoff=${name} --input reason=<why>. To build it anyway, run handAndStartLead with allowBuilding: true.`,
     };
   }
   if (state === null) {

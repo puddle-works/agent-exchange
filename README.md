@@ -58,8 +58,11 @@ Recipes ask for your yes before anything is written or started.
   `allowBuilding: true`). This exchange always claims before it moves a request
   to `building`, so a request whose handoff here is claimed, and which pick-up
   or its own lead has since moved to `building`, gets its lead as usual. If the
-  Herdr window isn't open, the lead still starts and is recorded, and the answer
-  gives `hc attach <terminal>` instead of a tab.
+  handoff is claimed but Capture's record shows someone other than you moved #42
+  to `building`, another builder has it: nothing is started, the claim stays,
+  and the answer gives the cancel command (or `allowBuilding: true` to build it
+  anyway). If the Herdr window isn't open, the lead still starts and is
+  recorded, and the answer gives `hc attach <terminal>` instead of a tab.
 
 **Saying the phrase is your go-ahead to build.** Picking up the handoff moves
 the request to `building` in Capture, so the lead goes straight on into the
@@ -344,11 +347,13 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   reported in the answer ("Capture didn't move #N to building: <reason>", then
   'To try again, say "start a factory lead for #N".'). When the refusal leaves
   Capture showing the request as `building` (read again to check), another
-  builder moved it first: the answer says so, warns that while the claim stays
-  "start a factory lead for #N" would lead that builder's build, gives the
-  cancel command, and has no retry, next-step or close line. A call that runs
-  out of its 8 s says Capture may not have moved it; the claim stays and nothing
-  is undone
+  builder moved it first: the answer says so, gives the cancel command and
+  `allowBuilding: true` to build it anyway, and has no retry, next-step or close
+  line. Who moved it is read from Capture's record: if it was you (a call that
+  ran out of time after its write landed), the answer says Capture now shows it
+  as building. A call that runs out of its 8 s with Capture still showing it as
+  agreed says Capture may not have moved it; the claim stays and nothing is
+  undone
   ([ADR-0007](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0007-pick-up-moves-the-request-to-building.md)).
   `number < 0` is refused.
 - `open(to, handoff, body)`: write and commit `syn.md`. Refuses a handoff that
@@ -427,11 +432,12 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   shows the request as agreed, the answer gives the reason and the lead still
   starts, told to run `start_building` itself. When Capture refused it because
   another builder moved it to `building` first (read again to check), the claim
-  stays, no lead starts, and the answer says so, warns that saying the phrase
-  again would lead that builder's build, and gives the cancel command. A closed
-  or cancelled handoff starts nothing and leaves Capture's status as it is. It
-  needs `leadTemplate` and `leadCwd`, and refuses before reading anything
-  without them.
+  stays, no lead starts, and the answer says so and gives the cancel command. A
+  claimed handoff whose request Capture shows as `building`, moved there by
+  someone other than you by Capture's record, is refused the same way unless
+  `allowBuilding` is true. A closed or cancelled handoff starts nothing and
+  leaves Capture's status as it is. It needs `leadTemplate` and `leadCwd`, and
+  refuses before reading anything without them.
 - `startLead(number)`, a lead on a claimed handoff on its own. It takes the
   highest version of `workspaces/factory/in/from-<sender>/request-<N>-v<V>/`,
   whatever its state, and starts nothing, saying why, when:
