@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.26.1",
+  "reviewedAt": "2026-12-26T19:15:28Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Round 5 at c37bf7d. gitleaks 8.30.1 'git --log-opts=0bb6072..c37bf7d' over the 6 commits found no leaks (about 56 KB). 'gitleaks dir' over a copy of the clone also found none (about 1.3 MB). rg over every packaged file (README.md, LICENSE, the app definition, docs/hub/grants-queue.yaml, agent_exchange.ts, queue.ts, the 9 workflows) for the owner's surname and for email domains other than example, GitHub, swamp-club and ampcode found nothing. A hidden-character rg (zero-width, bidi and BOM) over the whole diff found 0 hits. 7fda5f7 (docs, not packaged) adds a spec hash and dates only, and its only URL is an existing 127.0.0.1 context line. The new code passes captureAs only as Capture's 'as=' input and compares it locally (agent_exchange.ts:1065-1072). It never logs or writes it. Test fixtures use 'the-owner', 'u-owner' and 'u-other'."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "rg finds no context.logger call in agent_exchange.ts or queue.ts. That predates this version: each method reports through the result resource's text (agent_exchange.ts:2655). The new outcomes are all in that text. The claimed-but-another-builder refusal (:2558-2564) names the request, the kept claim's path, the cancel command and allowBuilding. A re-read showing the owner's own write gives 'Capture now shows #N as building.' (:1290-1296). The taken line is at :1297-1302. Probe PD (pick-up, timeout, own write landed) gave the building line plus next step and close line. Probe PD-other gave the taken line with no retry or next step. No secret or email appears in any line."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "markBuilding still never throws (:1250-1328). Any non-zero exit, timeouts included, now re-reads Capture (:1276-1310), and a failed re-read is caught (:1285-1287). The -1 'may not have moved' line now comes only after the re-read (:1304-1312, mutant M6 'skip re-read on timeout' killed by behaviour_test:4244 and :4271). builtByOwner fails closed: a missing participant, email or transition counts as another builder's (:1065-1072, test :4226, probe PC2). One gap, judged not a fail: a transition whose 'by' or 'to' is null fails the whole StoredRequestSchema parse, and every read then throws 'gave requests that can't be read' (probe PC3). Capture's model types both as strings (Capture lifecycle.ts:138-141, model.ts:412). The Desk's 777 stored request files, read only, have 6988 transitions, all with string to and by, and 3515 participants, all with string userId and email. The '.catch([])' hardening suggested earlier would only matter for data Capture doesn't write."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "In a copy of c37bf7d, deno test of agent_exchange_behaviour_test, agent_exchange_test, queue_test and workflows_test gave 169 passed, 0 failed (18 s). git_cut_test.ts was not run: it needs git >= 2.55, and this Mac has 2.53.0. No CI ran on this head. Mutations on agent_exchange.ts, run against the behaviour and unit tests: killed were M1 (no Y556 claimed check), M2 (builtByOwner always true), M5 (the owner's re-read counted as taken), M6 (timeout skips the re-read), M8 (Y468 without open), M9 (no stop sentence), M10 (taken ignored) and M11 (the Y556 check ignores allowBuilding). Survivors, which are follow-ups and not fails because the code is right (probes): M3, the first transition to building instead of the last (:1070). The fixtures only ever hold one transition, but 41 Desk requests have 2 or 3 transitions to building. Probe PA (owner first, then another builder last after a release) is refused, as it should be. M4, a case-sensitive email: probe PC with the owner's email upper-cased still leads. M7, the dropped 'me &&' guard: equivalent while 'by' is always a string. Smallest follow-up (S): add a fixture with two transitions to building and one with the email upper-cased."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Round 1's fail stays fixed: a refused pick-up names the lead phrase as its retry (:1441-1444; probe PG path). Saying that phrase re-runs start_building only while Capture shows the request as agreed. If another builder has started it since, the phrase now refuses (:2555-2565, behaviour_test:4183, mutant M1 killed). The claim stays and nothing is written (head unchanged, only a 'query' call). allowBuilding: true still takes it over on purpose (:4217-4224). A timeout whose own write landed counts as moved, so a lead starts with buildingOk (test :4271, mutant M5 killed). Saying the phrase again on that claim leads it, because the last transition is the owner's (probe PB/PC). Follow-up, not a fail: when start_building times out and the re-read also fails (two Capture faults in a row), handAndStartLead still starts the lead. The answer says 'Check its status before building', but the lead has already started (probe PF). That is the 'failed re-read' follow-up the manager already recorded."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "The new fields match Capture's stored shape. Participant {userId, name, email, role, ...} is in Capture model.ts:61-68. applyTransition appends {from, to, action, by: actor.userId, at, note} (lifecycle.ts:131-143). startBuilding goes through requirePermission, which refuses anyone who isn't a participant (permissions.ts:144-152). So a start_building as captureAs always leaves a 'by' that is a participant's userId, and builtByOwner can find it. A read-only scan of the Desk's latest request files agrees: every participant has those keys and a string email. Every transition has action, at, by, from, note and to. On all 166 requests with a move to building, the last mover is a participant, and no stored email has upper case. The re-read is the same 'swamp data query ... --select content --json' as every other read (:1089-1110)."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "No file handle, temp file, timer or terminal is added. The re-read after a timeout is one more bounded deps.swamp call (8 s AbortSignal, :286, :301). The fallback pick-up's worst case is now five Capture calls (query, list_requests, export_outcome_spec, start_building, re-read), up to 40 s. ADR-0007:82-83 still says four calls and 32 s. That is a stale figure in a doc that isn't packaged, so it is a follow-up. The claim is committed before start_building, so a run the router cuts loses only its answer. On the taken path and on the new refusal no hc run is made (behaviour_test:4209, :4265)."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "The README changes since cb42138 (about lines 52-58, 345-356 and 430-436) are prose with no IPs, hostnames, account ids or paths. An rg over the packaged README and workflows for IPv4 literals other than the existing 127.0.0.1 Capture links found none. The pick-up workflow gains two description lines (workflows/workflow-agent-exchange-recipe-pick-up.yaml:6-7) with no identifiers. Test fixtures use placeholder ids. The owner's first name as an example sender folder is accepted by the brief. The README doesn't say that startLead skips the who-moved-it check. ADR-0007:103-105 records it. That is a wording follow-up, not hygiene."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "The only schema change is StoredRequestSchema's new participants and transitions arrays (:1051-1057), with .loose() objects and .default([]). This schema parses Capture data this extension reads and never writes, like its existing specifications and agreements arrays (:1045-1050). The resource and argument schemas are unchanged. The fields are typed: z.string().optional(), and email z.string().nullish(). So data of the wrong type fails loudly (probe PC3), and missing data leaves the check failing closed (test :4226)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Both resource specs keep lifetime 'infinite' and garbageCollection 20 (agent_exchange.ts:2730-2731, :2737-2738; queue.ts:564-565, :571-572). No spec is added."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "The handoff lifecycle (run hand or pick up, open, claim, close, cancel, list, startLead, handAndStartLead) and the queue methods are unchanged in shape. The new refusal points to the existing cancel method and to handAndStartLead with allowBuilding: true, and the test shows allowBuilding leads (behaviour_test:4217-4224). startLead still leads a claimed, building request without checking who moved it. That is recorded and known: no recipe calls it, and the brief puts it out of scope."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Round 4's fail is fixed. A claimed handoff on a building request is refused unless the last transition to building was made by the participant whose email is captureAs, compared case-insensitively, or allowBuilding is passed (:2553-2565, :1065-1072). The refusal writes nothing (behaviour_test:4183, mutants M1 and M2 killed). The owner's own builds are not wrongly refused: probes PB and PC lead with buildingOk, and Capture lets only participants start building, so the owner always has a participant record. (1) start_building runs only after a claim, in every path: the only calls are :1484 and :1516 after claimAt, and :2596 after hand and claim. handNumber never calls it. (2) goAhead's stop sentence is in every syn.md and lead task (:1217-1219, mutant M9 killed). (3) Y468 refuses no handoff or an open handoff on a building request (:2542-2552, M8 killed). (4) The round 3 race fix holds and now covers timeouts (:1289-1302, M6 and M10 killed). (5) Two narrow paths remain, judged follow-ups, not fails. (a) Probe PG: after a refusal that leaves the request agreed (such as not a builder), the lead starts with no buildingOk. If another builder starts the request before the lead first checks Capture, the lead finds building plus its own syn-ack.md and goes on. That is the lead-side form of the known '/lead on a kept claim' follow-up. Small fix: when the lead starts on an agreed request, add to its task 'if #N is already building when you check, stop and tell the owner'. (b) Probe PF: a timeout and then a failed re-read (two faults in a row) starts the lead after a 'check its status' line. That is the recorded failed-re-read follow-up."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "No writeResource call is added. agent_exchange.ts writes one 'result' instance per method (:2655) and invokeAndParse's one 'response' (:2833). The new refusal returns through the same single 'result' with items []. Nothing collides."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "The extension doesn't read back its own stored resources. Capture is read through swamp data query (:1089-1110): once per phrase, and once more after any failed start_building, matching by id (:1281-1284). handClaimAndLead's new check uses the request read at the start (:2555-2557). That is sound for the claimed and building state, which only moves on when the request is revised or released. A request that leaves building during the call is the known stale-read follow-up."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "The model version is 2026.12.26.1 (agent_exchange.ts:2662), with an identity upgrades entry toVersion 2026.12.26.1 (:2719-2723), matching manifest.yaml:3. GlobalArgsSchema and the method argument schemas are unchanged since 0bb6072, so an identity upgrade is correct. queue.ts stays at 2026.12.24.2. The dry run on a copy of c37bf7d gave status dry_run, version 2026.12.26.1 and contentHash 1bcf90fd44c0c19a201ceea165341fcaedd0462df394cc2764e3624449dc12ae, the bound hash. Its only warning is the missing review report."
+    }
+  ]
+}
