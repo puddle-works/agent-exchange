@@ -33,7 +33,11 @@ AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
   `building` is reported in the answer: "Capture didn't move #N to building:
   <Capture's reason>". A call cut at its 8 s bound says Capture may not have
   moved it, since swamp may have written the change before the cut. The claim
-  stays and nothing is undone. Saying the phrase again tries again.
+  stays and nothing is undone. Saying "pick up the last thing from capture"
+  again would claim the next request instead, so pick-up's answer ends that line
+  with 'To try again, say "start a factory lead for #N".' (`handAndStartLead`
+  runs `start_building` again for a claimed request Capture still shows as
+  agreed.)
 - `handAndStartLead` runs `start_building` only for a handoff it has just
   claimed or finds claimed. A cancelled or closed handoff's request is left as
   it is, so stopped work never shows as building.
@@ -44,6 +48,12 @@ AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
   building, and that a lead stops only if the request is neither agreed nor
   building. Without that change, a lead started later with `/lead` on a handoff
   pick-up had moved to building would read "stop if it isn't agreed" and stop.
+- The go-ahead also tells a lead to stop when the request is building but the
+  handoff had no `syn-ack.md` when the lead found it. This exchange always
+  claims before it moves a request to building, so that state means another
+  builder ran `start_building` (as ADR-0004 treats it), and a `/lead` that
+  claims an open handoff itself must not take that build over. Review round 1 of
+  this version found the gap.
 
 ## Consequences
 
@@ -61,4 +71,6 @@ AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
   claimed.
 - A handoff whose request Capture refuses to move stays claimed while Capture
   shows it as agreed. The answer says so, so the owner can fix the cause and say
-  the phrase again.
+  "start a factory lead for #N", which tries `start_building` again.
+- A lead still relies on reading its brief for the other-builder stop: when
+  `/lead` claims an open handoff itself, nothing in this extension checks it.

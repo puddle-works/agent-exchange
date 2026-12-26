@@ -1195,7 +1195,7 @@ const requestHandoff = (r: StoredRequest, version: number) =>
 
 /** The owner's go-ahead: in every new syn.md and every lead's first task. */
 function goAhead(number: number): string {
-  return `The owner has asked for the build to start. Picking up this handoff moves #${number} to building in Capture; if Capture still shows it as agreed, run start_building on #${number}. Go straight on into the build without asking first. If #${number} is neither agreed nor building, stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+  return `The owner has asked for the build to start. Picking up this handoff moves #${number} to building in Capture; if Capture still shows it as agreed, run start_building on #${number}. Go straight on into the build without asking first. If #${number} is neither agreed nor building, stop and tell the owner instead of building. If #${number} is building but this handoff had no syn-ack.md when you found it, someone else is building it: stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
 }
 
 /** What a lead's task adds when its request is already building. */
@@ -1375,7 +1375,15 @@ async function handNumber(
   };
 }
 
-function pickedUp(item: Item, how: string, building: string | null): Answer {
+function pickedUp(
+  item: Item,
+  how: string,
+  marked: { building: boolean; line: string | null },
+): Answer {
+  // Picking up again would claim the next request, so a retry is the lead phrase.
+  const building = marked.line && !marked.building
+    ? `${marked.line} To try again, say "start a factory lead for #${item.number}".`
+    : marked.line;
   return {
     items: [item],
     text: [
@@ -1413,7 +1421,7 @@ async function pickUp(settings: GlobalArgs, deps: Deps): Promise<Answer> {
     const request = byId.get(facts.request);
     if (!request || agreedVersion(request) !== facts.version) continue;
     const commit = await claimAt(settings, deps, RECIPIENT, sender, item.name);
-    const { line } = await markBuilding(settings, deps, request);
+    const marked = await markBuilding(settings, deps, request);
     return pickedUp(
       {
         ...item,
@@ -1424,7 +1432,7 @@ async function pickUp(settings: GlobalArgs, deps: Deps): Promise<Answer> {
         commit,
       },
       "the newest open handoff",
-      line,
+      marked,
     );
   }
   // None: the most recently agreed request the owner is on, handed then claimed.
@@ -1445,11 +1453,11 @@ async function pickUp(settings: GlobalArgs, deps: Deps): Promise<Answer> {
     if (await stateOf(`${dir}/${path}`)) continue;
     const item = await hand(settings, deps, r, v);
     const commit = await claimAt(settings, deps, RECIPIENT, sender, item.name);
-    const { line } = await markBuilding(settings, deps, r);
+    const marked = await markBuilding(settings, deps, r);
     return pickedUp(
       { ...item, state: "claimed", commit },
       "no handoff was open, so the most recently agreed request you're on was handed and claimed",
-      line,
+      marked,
     );
   }
   return { items: [], text: WHEN_EMPTY };

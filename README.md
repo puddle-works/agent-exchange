@@ -31,9 +31,11 @@ Recipes ask for your yes before anything is written or started.
   Once it is claimed, Capture shows the request as `building` (pick-up runs
   Capture's `start_building` as you), and the answer says so. If Capture
   refuses, for example because you aren't a builder in its people list, the
-  claim stays and the answer gives Capture's reason. With neither, the answer is
-  "Nothing to pick up: no open handoff for factory and no agreed request you're
-  on." The answer names the next step: say "start a factory lead for #N".
+  claim stays and the answer gives Capture's reason and the phrase that tries
+  again: "start a factory lead for #N" (saying pick-up again would claim the
+  next request instead). With neither, the answer is "Nothing to pick up: no
+  open handoff for factory and no agreed request you're on." The answer names
+  the next step: say "start a factory lead for #N".
 - **"hand #42 to factory"**, **"start a factory lead on #42"**, **"start a
   factory lead for #42"** or **"start a factory lead looking at request 42"**
   (each with or without "#" and "request"): one phrase that gets #42 built.
@@ -60,14 +62,17 @@ the request to `building` in Capture, so the lead goes straight on into the
 build without asking first. If Capture still shows it as agreed (it refused
 `start_building` at pick-up), the lead runs `start_building` itself first. If
 the request is neither agreed nor building, the lead stops and tells you instead
-of building. A lead on a request already `building` (moved there by pick-up, by
-its own earlier lead, or handed with `allowBuilding`) is told it may go on, and
-skips `start_building`. Its questions on the spec, and every approval before a
-merge, push, release or publish, still come to you in its tab. Every new handoff
-now carries this go-ahead in its `syn.md`, including one opened by `run` with a
-number or by pick-up, so a lead started on it later (by a phrase or by `/lead`)
-builds without asking. A lead started on an older handoff gets the go-ahead in
-its first task.
+of building. It also stops if the request is building but the handoff wasn't
+claimed when the lead found it: this exchange always claims before it moves a
+request to building, so that means another builder has it. A lead on a request
+already `building` (moved there by pick-up, by its own earlier lead, or handed
+with `allowBuilding`) is told it may go on, and skips `start_building`. Its
+questions on the spec, and every approval before a merge, push, release or
+publish, still come to you in its tab. Every new handoff now carries this
+go-ahead in its `syn.md`, including one opened by `run` with a number or by
+pick-up, so a lead started on it later (by a phrase or by `/lead`) builds
+without asking. A lead started on an older handoff gets the go-ahead in its
+first task.
 
 If a step fails part way (handing, claiming or starting the lead), the steps
 done stay done and recorded, nothing later runs, and the answer says which step
@@ -332,9 +337,10 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   `start_building --input id=<request> --input as=<captureAs>` for a request
   Capture shows as agreed, and the answer says "Capture now shows #N as
   building." Capture's refusal, or an answer that doesn't show `building`, is
-  reported in the answer ("Capture didn't move #N to building: <reason>"), and a
-  call that runs out of its 8 s says Capture may not have moved it; the claim
-  stays and nothing is undone
+  reported in the answer ("Capture didn't move #N to building: <reason>", then
+  'To try again, say "start a factory lead for #N".'), and a call that runs out
+  of its 8 s says Capture may not have moved it; the claim stays and nothing is
+  undone
   ([ADR-0007](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0007-pick-up-moves-the-request-to-building.md)).
   `number < 0` is refused.
 - `open(to, handoff, body)`: write and commit `syn.md`. Refuses a handoff that

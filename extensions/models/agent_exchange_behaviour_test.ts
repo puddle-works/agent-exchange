@@ -322,7 +322,7 @@ const SYN = (n: number, v: number) =>
 
 /** The owner's go-ahead that syn.md and the lead's task carry. */
 const GO_AHEAD = (n: number) =>
-  `The owner has asked for the build to start. Picking up this handoff moves #${n} to building in Capture; if Capture still shows it as agreed, run start_building on #${n}. Go straight on into the build without asking first. If #${n} is neither agreed nor building, stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+  `The owner has asked for the build to start. Picking up this handoff moves #${n} to building in Capture; if Capture still shows it as agreed, run start_building on #${n}. Go straight on into the build without asking first. If #${n} is neither agreed nor building, stop and tell the owner instead of building. If #${n} is building but this handoff had no syn-ack.md when you found it, someone else is building it: stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
 /** What a lead's task adds when its request is already building. */
 const BUILDING_OK = (n: number) =>
   `#${n} is already building, and the owner allows this lead to go on with it: skip start_building and build.`;
@@ -884,7 +884,17 @@ Deno.test("AXSYNC-3: pick-up of an open handoff moves its request to building, a
 
 Deno.test("AXSYNC-3: the fallback hands, claims, then moves the request to building", async () => {
   const dir = await exchange();
-  const { swamp, calls } = capture([R42]);
+  const seen: Array<{ claimed: boolean; clean: string }> = [];
+  const { swamp, calls } = capture([R42], {
+    startBuilding: async () => {
+      seen.push({
+        claimed: await exists(
+          `${dir}/${SYN(42, 2).replace("syn.md", "syn-ack.md")}`,
+        ),
+        clean: await porcelain(dir),
+      });
+    },
+  });
   const { items, text } = await run(
     { number: 0 },
     settings(dir),
@@ -898,6 +908,8 @@ Deno.test("AXSYNC-3: the fallback hands, claims, then moves the request to build
     "start_building",
   ]);
   assert(startCalls(calls)[0].includes(`id=${R42.id}`));
+  // Capture is told only once the fallback's claim is in the history (M8).
+  assertEquals(seen, [{ claimed: true, clean: "" }]);
   assertStringIncludes(text, "Capture now shows #42 as building.");
   assertEquals(await count(dir), 3, "start_building adds no exchange commit");
 });
@@ -936,6 +948,12 @@ Deno.test("AXSYNC-3: when Capture refuses start_building the claim stays and the
     );
     // Capture's JSON wrapper is not shown, only its reason.
     assertEquals(text.includes("method_execution_failed"), false);
+    // Pick-up again would claim another request; the retry is the lead phrase.
+    const line = text.split("\n").find((l) => l.startsWith("Capture "))!;
+    assert(
+      line.endsWith(`To try again, say "start a factory lead for #42".`),
+      line,
+    );
     assertEquals(await porcelain(dir), "");
   }
 });
@@ -961,6 +979,29 @@ Deno.test("AXSYNC-3: a start_building answer that doesn't show building is not r
     deps(dir, { swamp }),
   );
   assertStringIncludes(text, "Capture didn't move #42 to building:");
+});
+
+Deno.test("Y455: a handoff opened while agreed tells its lead to stop if another builder has moved the request to building", async () => {
+  const dir = await exchange();
+  // Handed while agreed; nobody here claims it or moves it.
+  await run(
+    { number: 42 },
+    settings(dir),
+    deps(dir, { swamp: capture([R42]).swamp }),
+  );
+  const syn = await Deno.readTextFile(`${dir}/${SYN(42, 2)}`);
+  const stop =
+    "If #42 is building but this handoff had no syn-ack.md when you found it, someone else is building it: stop and tell the owner instead of building.";
+  // A /lead reading this brief after another builder ran start_building stops.
+  assertStringIncludes(syn, stop);
+  assertEquals(
+    await exists(`${dir}/${SYN(42, 2).replace("syn.md", "syn-ack.md")}`),
+    false,
+  );
+  // A lead this exchange starts carries the same stop in its task.
+  const one = oneDeps(dir);
+  await handAndStartLead({ number: 42 }, leadSettings(dir), one.deps);
+  assertStringIncludes(one.hc.calls.find((c) => c[0] === "run")!.at(-1)!, stop);
 });
 
 Deno.test("R7: with nothing to pick up, the answer is the whenEmpty line exactly", async () => {
