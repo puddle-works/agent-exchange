@@ -1,6 +1,8 @@
-# Version 2 of request 44e19b0f: the work queue (parked)
+# Version 2 of request 44e19b0f: the work queue (agreed)
 
-**Status: drafted 24 Dec 2026, not yet on the Desk, not agreed.** Mark chose
+**Status: agreed on the Desk on 26 Dec 2026 at 12:31Z, specHash
+`3c2f000e5585b824912c253904b772faa406201f4a7cbe9bbc259fec5c694ff8`; Mark chose
+to keep that agreement (Y458 keep).** It was drafted on 24 Dec. Mark chose
 QSPEC (a) at 04:57Z on 24 Dec: the queue needs a spec revision, and his
 HUB-SHAPE (a) answer is not its agreement (portfolio registry decision 78,
 superseding 75). Capture's live record is on Mark's Mac desk, which can't be
