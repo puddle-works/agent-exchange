@@ -50,12 +50,14 @@ Recipes ask for your yes before anything is written or started.
   (giving it a tab if the window shows none) and starts nothing. If #42 isn't
   agreed, the answer is "Nothing was started: request #42 isn't agreed, so it
   can't be handed to factory." If Capture already shows #42 as `building` and
-  this exchange hasn't handed it, someone else is building it: nothing is
-  started and the answer says so (to hand it over anyway, run `handAndStartLead`
-  with `allowBuilding: true`). A request this exchange handed, which its own
-  lead has since moved to `building`, is picked up again as usual. If the Herdr
-  window isn't open, the lead still starts and is recorded, and the answer gives
-  `hc attach <terminal>` instead of a tab.
+  this exchange hasn't claimed it (no handoff, or a handoff that is still open),
+  someone else is building it: nothing is claimed or started and the answer says
+  so (to hand it over anyway, run `handAndStartLead` with
+  `allowBuilding: true`). This exchange always claims before it moves a request
+  to `building`, so a request whose handoff here is claimed, and which pick-up
+  or its own lead has since moved to `building`, gets its lead as usual. If the
+  Herdr window isn't open, the lead still starts and is recorded, and the answer
+  gives `hc attach <terminal>` instead of a tab.
 
 **Saying the phrase is your go-ahead to build.** Picking up the handoff moves
 the request to `building` in Capture, so the lead goes straight on into the
@@ -404,9 +406,10 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
 - `handAndStartLead(number, allowBuilding?)`, what the hand and start-lead
   recipes call. It reads Capture's stored requests once. A request that is not
   `agreed` or `building`, or not in Capture, gets the whenEmpty line with its
-  number and nothing is done. A `building` request with no handoff here is
-  refused, naming the request, unless `allowBuilding` is true (it is false by
-  default, and the recipes don't pass it;
+  number and nothing is done. A `building` request with no handoff here, or with
+  one that is still open (not claimed), is refused, naming the request, unless
+  `allowBuilding` is true (it is false by default, and the recipes don't pass
+  it;
   [ADR-0004](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0004-who-builds-and-when-a-turn-ends.md)).
   Otherwise, at Capture's latest agreed version V, in order, each step only if
   it is still needed: hand it (`run`'s hand, the spec and `syn.md` in one

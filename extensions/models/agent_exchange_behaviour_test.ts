@@ -4029,23 +4029,90 @@ Deno.test("#23: a lead on a request still agreed is told to stop if it is neithe
   assertEquals(syn.includes("already building"), false);
 });
 
-Deno.test("#23: a request this exchange already handed, now building, still gets its lead without the override", async () => {
-  for (const state of ["open", "claimed"] as const) {
+Deno.test("#23: a request this exchange already claimed, now building, still gets its lead without the override", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const raw = captureRaw([request42("building", [[1, "agreed"]])]);
+  const one = oneDeps(dir, { swamp: raw.swamp });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(answer.items[0]?.terminal, "t9");
+  // AXSYNC-3: already building, so start_building isn't run again.
+  assertEquals(swampVerbs(raw.calls), ["query"]);
+  const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
+  assertStringIncludes(task, BUILDING_OK(42));
+});
+
+Deno.test("Y468: an open handoff whose request another builder moved to building is refused; nothing is claimed or started", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "open");
+  const before = await head(dir);
+  const raw = captureRaw([request42("building", [[1, "agreed"]])]);
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { swamp: raw.swamp, hc: never, herdrApp: never }),
+  );
+  assertEquals(answer.items, []);
+  assertStringIncludes(answer.text, "#42 Lead: me");
+  assertStringIncludes(answer.text, "is already being built");
+  assertStringIncludes(answer.text, "allowBuilding");
+  assertEquals(await head(dir), before);
+  assertEquals(await porcelain(dir), "");
+  assertEquals(
+    await exists(`${dir}/${HANDOFF(42, 1)}/syn-ack.md`),
+    false,
+  );
+  assertEquals(swampVerbs(raw.calls), ["query"]);
+});
+
+Deno.test("Y468: a closed or cancelled handoff on a building request keeps its own refusal", async () => {
+  for (const state of ["closed", "cancelled"] as const) {
     const dir = await exchange();
-    await leadHandoff(dir, 42, 1, state);
-    const raw = captureRaw([request42("building", [[1, "agreed"]])]);
-    const one = oneDeps(dir, { swamp: raw.swamp });
+    if (state === "closed") {
+      await leadHandoff(dir, 42, 1, "closed");
+    } else {
+      await leadHandoff(dir, 42, 1, "claimed");
+      await cancel(
+        cancelArgs(),
+        leadSettings(dir),
+        deps(dir, { hc: leadHc().hc }),
+      );
+    }
+    const before = await head(dir);
     const answer = await handAndStartLead(
       { number: 42 },
       leadSettings(dir),
-      one.deps,
+      deps(dir, {
+        swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
+        hc: never,
+        herdrApp: never,
+      }),
     );
-    assertEquals(answer.items[0]?.terminal, "t9", state);
-    // AXSYNC-3: already building, so start_building isn't run again.
-    assertEquals(swampVerbs(raw.calls), ["query"], state);
-    const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
-    assertStringIncludes(task, BUILDING_OK(42), state);
+    assertEquals(answer.items, [], state);
+    assertStringIncludes(answer.text, state, state);
+    assertEquals(answer.text.includes("allowBuilding"), false, state);
+    assertEquals(await head(dir), before, state);
   }
+});
+
+Deno.test("Y468: with allowBuilding an open handoff on a building request is claimed and led", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "open");
+  const raw = captureRaw([request42("building", [[1, "agreed"]])]);
+  const one = oneDeps(dir, { swamp: raw.swamp });
+  const answer = await handAndStartLead(
+    { number: 42, allowBuilding: true },
+    leadSettings(dir),
+    one.deps,
+  );
+  assert(await exists(`${dir}/${HANDOFF(42, 1)}/syn-ack.md`));
+  assertEquals(answer.items[0]?.terminal, "t9");
+  const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
+  assertStringIncludes(task, BUILDING_OK(42));
 });
 
 Deno.test("AXSYNC-3: handAndStartLead moves an agreed request to building after the claim and before the lead starts", async () => {

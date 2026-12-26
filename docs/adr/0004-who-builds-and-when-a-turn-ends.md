@@ -26,10 +26,15 @@ you".
 ## Decision
 
 - `handAndStartLead` refuses a `building` request that this exchange hasn't
-  handed, naming it, unless `allowBuilding: true` is passed. A request this
-  exchange handed, which its own lead has since moved to `building`, is picked
-  up as before. A lead's brief tells it to stop if its request isn't agreed; a
-  lead on a `building` request is told it may go on.
+  claimed, naming it, unless `allowBuilding: true` is passed. That covers a
+  request with no handoff here and, since 2026.12.26.1 (Y468 a, the owner's own
+  answer, after review round 2 found the gap), one whose handoff is still open:
+  every path in this exchange claims before it moves a request to `building`, so
+  building with an open handoff means another builder ran `start_building`. A
+  request whose handoff here is claimed, and which pick-up or its own lead has
+  since moved to `building`, is led as before. A lead's brief tells it to stop
+  if its request isn't agreed; a lead on a `building` request is told it may go
+  on.
 - A reply first seen after the deadline, in the reply file or on the screen,
   fails the turn, so no verdict is committed from it. The default's clock keeps
   starting before `hc run`. `wallTimeoutMs` runs from 1 s to 1 hour.

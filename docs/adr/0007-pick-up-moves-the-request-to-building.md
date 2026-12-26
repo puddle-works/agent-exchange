@@ -66,9 +66,10 @@ AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
   `start_building` starts, so a run cut by the router loses only its answer.
 - `run` with a number (hand only, no claim) still doesn't touch Capture's
   status.
-- `handAndStartLead`'s refusal of a `building` request this exchange hasn't
-  handed (ADR-0004) is unchanged: pick-up only moves a request it has just
-  claimed.
+- `handAndStartLead` refuses a `building` request this exchange hasn't claimed
+  (ADR-0004, widened in this version from "hasn't handed" to "hasn't claimed"):
+  pick-up only moves a request it has just claimed, so an open handoff on a
+  `building` request is another builder's.
 - A handoff whose request Capture refuses to move stays claimed while Capture
   shows it as agreed. The answer says so, so the owner can fix the cause and say
   "start a factory lead for #N", which tries `start_building` again.

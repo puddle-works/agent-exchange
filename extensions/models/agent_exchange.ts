@@ -2476,13 +2476,18 @@ async function handClaimAndLead(
   });
 
   let state = await stateOf(`${settings.exchangeDir}/${path}`);
-  // A building request this exchange hasn't handed is another builder's.
-  if (state === null && request.status === "building" && !allowBuilding) {
+  // A building request this exchange hasn't claimed is another builder's:
+  // every path here claims before it moves a request to building (Y468). A
+  // closed or cancelled handoff gets leadOn's own refusal.
+  if (
+    (state === null || state === "open") && request.status === "building" &&
+    !allowBuilding
+  ) {
     return {
       items: [],
       text: `Nothing was started: request #${number} ${
         oneLine(request.title)
-      } is already being built (Capture shows it as building), so it isn't handed to factory. To hand it over anyway, run handAndStartLead with allowBuilding: true.`,
+      } is already being built (Capture shows it as building) and this exchange hasn't claimed it, so it isn't handed, claimed or given a lead. To hand it over anyway, run handAndStartLead with allowBuilding: true.`,
     };
   }
   if (state === null) {
