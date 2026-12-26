@@ -38,12 +38,22 @@ AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
   with 'To try again, say "start a factory lead for #N".' (`handAndStartLead`
   runs `start_building` again for a claimed request Capture still shows as
   agreed.)
+- When `start_building` fails (not a timeout), Capture is read again. If it now
+  shows the request as `building`, another builder started it in the moment
+  between this exchange's read and its `start_building`. The claim stays, no
+  lead is started, and the answer says "Another builder moved #N to building
+  first, so this exchange won't build it". It warns that while the claim stays,
+  "start a factory lead for #N" would lead that builder's build, and gives the
+  command to cancel the handoff. Pick-up's answer then gives no retry or next
+  step. Review round 3 of this version found that both phrases otherwise led
+  that build (Y526 a, the owner's own answer).
 - `handAndStartLead` runs `start_building` only for a handoff it has just
   claimed or finds claimed. A cancelled or closed handoff's request is left as
   it is, so stopped work never shows as building.
 - When `start_building` worked, `handAndStartLead` tells the lead that the
-  request is building and to skip `start_building`. When Capture refused, the
-  lead still starts and is told to run `start_building` itself.
+  request is building and to skip `start_building`. When Capture refused and
+  still shows the request as agreed, the lead still starts and is told to run
+  `start_building` itself.
 - The go-ahead in every new `syn.md` now says pick-up moves the request to
   building, and that a lead stops only if the request is neither agreed nor
   building. Without that change, a lead started later with `/lead` on a handoff
@@ -72,6 +82,17 @@ AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
   `building` request is another builder's.
 - A handoff whose request Capture refuses to move stays claimed while Capture
   shows it as agreed. The answer says so, so the owner can fix the cause and say
-  "start a factory lead for #N", which tries `start_building` again.
+  "start a factory lead for #N", which tries `start_building` again while
+  Capture still shows the request as agreed. If Capture shows it as `building`
+  by then, the answer says another builder moved it first and no lead starts.
+- One risk remains that a re-read can't close. A claim left agreed by another
+  refusal (such as the owner not being a builder in Capture's people list) can
+  be started later by a different builder. Saying "start a factory lead for #N"
+  after that finds the handoff claimed and the request `building`, which is the
+  same state as this exchange's own build, so the lead is told it may go on.
+  This extension can't tell who started the build, so the owner should cancel or
+  retry such a claim soon. The claim kept after a lost race is in the same
+  state, which is why its answer warns against the lead phrase and gives the
+  cancel command.
 - A lead still relies on reading its brief for the other-builder stop: when
   `/lead` claims an open handoff itself, nothing in this extension checks it.

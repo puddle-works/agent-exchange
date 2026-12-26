@@ -33,9 +33,11 @@ Recipes ask for your yes before anything is written or started.
   refuses, for example because you aren't a builder in its people list, the
   claim stays and the answer gives Capture's reason and the phrase that tries
   again: "start a factory lead for #N" (saying pick-up again would claim the
-  next request instead). With neither, the answer is "Nothing to pick up: no
-  open handoff for factory and no agreed request you're on." The answer names
-  the next step: say "start a factory lead for #N".
+  next request instead). If another builder started the request in the moment
+  before pick-up's own `start_building`, the claim stays, the answer says so and
+  how to cancel it, and there is no retry or next step. With neither, the answer
+  is "Nothing to pick up: no open handoff for factory and no agreed request
+  you're on." The answer names the next step: say "start a factory lead for #N".
 - **"hand #42 to factory"**, **"start a factory lead on #42"**, **"start a
   factory lead for #42"** or **"start a factory lead looking at request 42"**
   (each with or without "#" and "request"): one phrase that gets #42 built.
@@ -340,9 +342,13 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   Capture shows as agreed, and the answer says "Capture now shows #N as
   building." Capture's refusal, or an answer that doesn't show `building`, is
   reported in the answer ("Capture didn't move #N to building: <reason>", then
-  'To try again, say "start a factory lead for #N".'), and a call that runs out
-  of its 8 s says Capture may not have moved it; the claim stays and nothing is
-  undone
+  'To try again, say "start a factory lead for #N".'). When the refusal leaves
+  Capture showing the request as `building` (read again to check), another
+  builder moved it first: the answer says so, warns that while the claim stays
+  "start a factory lead for #N" would lead that builder's build, gives the
+  cancel command, and has no retry, next-step or close line. A call that runs
+  out of its 8 s says Capture may not have moved it; the claim stays and nothing
+  is undone
   ([ADR-0007](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0007-pick-up-moves-the-request-to-building.md)).
   `number < 0` is refused.
 - `open(to, handoff, body)`: write and commit `syn.md`. Refuses a handoff that
@@ -417,11 +423,15 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   `start_building` as pick-up does when Capture shows the request as agreed, and
   run `startLead`'s lead step below with the requests already read (the lead
   record in its own commit, and the tab). When `start_building` worked, the
-  lead's task says the request is building; when Capture refused it, the answer
-  gives the reason and the lead still starts, told to run `start_building`
-  itself. A closed or cancelled handoff starts nothing and leaves Capture's
-  status as it is. It needs `leadTemplate` and `leadCwd`, and refuses before
-  reading anything without them.
+  lead's task says the request is building. When Capture refused it and still
+  shows the request as agreed, the answer gives the reason and the lead still
+  starts, told to run `start_building` itself. When Capture refused it because
+  another builder moved it to `building` first (read again to check), the claim
+  stays, no lead starts, and the answer says so, warns that saying the phrase
+  again would lead that builder's build, and gives the cancel command. A closed
+  or cancelled handoff starts nothing and leaves Capture's status as it is. It
+  needs `leadTemplate` and `leadCwd`, and refuses before reading anything
+  without them.
 - `startLead(number)`, a lead on a claimed handoff on its own. It takes the
   highest version of `workspaces/factory/in/from-<sender>/request-<N>-v<V>/`,
   whatever its state, and starts nothing, saying why, when:

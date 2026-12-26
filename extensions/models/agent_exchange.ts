@@ -1215,6 +1215,13 @@ function reason(out: Ran): string {
   return oneLine(text).slice(0, 400) || `exit ${out.code}`;
 }
 
+/** What markBuilding found: `taken` when another builder moved it first. */
+interface Marked {
+  building: boolean;
+  taken: boolean;
+  line: string | null;
+}
+
 /**
  * Move a just-claimed request to building with Capture's start_building, as
  * the owner. Only an agreed request is moved. A refusal is reported, not
@@ -1224,8 +1231,11 @@ async function markBuilding(
   settings: GlobalArgs,
   deps: Deps,
   request: StoredRequest,
-): Promise<{ building: boolean; line: string | null }> {
-  if (request.status !== "agreed") return { building: false, line: null };
+  handoff: string,
+): Promise<Marked> {
+  if (request.status !== "agreed") {
+    return { building: false, taken: false, line: null };
+  }
   const out = await deps.swamp([
     "behavior",
     "run",
@@ -1239,19 +1249,41 @@ async function markBuilding(
     `as=${settings.captureAs}`,
     "--json",
   ]);
-  const not = (why: string) => ({
+  const not = (why: string): Marked => ({
     building: false,
+    taken: false,
     line: `Capture didn't move #${request.number} to building: ${why}`,
   });
   if (out.code === -1) {
     return {
       building: false,
+      taken: false,
       line: `Capture may not have moved #${request.number} to building: ${
         reason(out)
       }. Check its status before building.`,
     };
   }
-  if (out.code !== 0) return not(reason(out));
+  if (out.code !== 0) {
+    // Read Capture again: building now means another builder won the race
+    // between this exchange's read and its start_building (Y526).
+    let now: string | undefined;
+    try {
+      now = (await storedRequests(settings, deps)).find((r) =>
+        r.id === request.id
+      )?.status;
+    } catch {
+      now = undefined;
+    }
+    if (now === "building") {
+      return {
+        building: false,
+        taken: true,
+        line:
+          `Another builder moved #${request.number} to building first, so this exchange won't build it. The claim on ${handoff} stays, and while it does, "start a factory lead for #${request.number}" would lead that builder's build. Unless you mean to, cancel it: swamp behavior run agent-exchange-model cancel --input to=${RECIPIENT} --input handoff=${handoff} --input reason=<why>`,
+      };
+    }
+    return not(reason(out));
+  }
   try {
     const status = artifact(out, `request-${request.id}`).status;
     if (status !== "building") {
@@ -1262,6 +1294,7 @@ async function markBuilding(
   }
   return {
     building: true,
+    taken: false,
     line: `Capture now shows #${request.number} as building.`,
   };
 }
@@ -1375,15 +1408,15 @@ async function handNumber(
   };
 }
 
-function pickedUp(
-  item: Item,
-  how: string,
-  marked: { building: boolean; line: string | null },
-): Answer {
-  // Picking up again would claim the next request, so a retry is the lead phrase.
-  const building = marked.line && !marked.building
+function pickedUp(item: Item, how: string, marked: Marked): Answer {
+  // Picking up again would claim the next request, so a retry is the lead
+  // phrase; when another builder has it, there is nothing to retry or start.
+  const building = marked.line && !marked.building && !marked.taken
     ? `${marked.line} To try again, say "start a factory lead for #${item.number}".`
     : marked.line;
+  const next = marked.taken
+    ? []
+    : [nextStep(item.number!), closeLine(item.name)];
   return {
     items: [item],
     text: [
@@ -1393,8 +1426,7 @@ function pickedUp(
       }).`,
       ...(building ? [building] : []),
       `Spec: ${item.spec}`,
-      nextStep(item.number!),
-      closeLine(item.name),
+      ...next,
     ].join("\n"),
   };
 }
@@ -1421,7 +1453,7 @@ async function pickUp(settings: GlobalArgs, deps: Deps): Promise<Answer> {
     const request = byId.get(facts.request);
     if (!request || agreedVersion(request) !== facts.version) continue;
     const commit = await claimAt(settings, deps, RECIPIENT, sender, item.name);
-    const marked = await markBuilding(settings, deps, request);
+    const marked = await markBuilding(settings, deps, request, item.name);
     return pickedUp(
       {
         ...item,
@@ -1453,7 +1485,7 @@ async function pickUp(settings: GlobalArgs, deps: Deps): Promise<Answer> {
     if (await stateOf(`${dir}/${path}`)) continue;
     const item = await hand(settings, deps, r, v);
     const commit = await claimAt(settings, deps, RECIPIENT, sender, item.name);
-    const marked = await markBuilding(settings, deps, r);
+    const marked = await markBuilding(settings, deps, r, item.name);
     return pickedUp(
       { ...item, state: "claimed", commit },
       "no handoff was open, so the most recently agreed request you're on was handed and claimed",
@@ -2519,10 +2551,12 @@ async function handClaimAndLead(
   }
   // Claimed now or before: Capture shows it as building, and its lead is told
   // so. A cancelled or closed handoff's request is left as it is.
-  const { building, line } = state === "open" || state === "claimed"
-    ? await markBuilding(settings, deps, request)
-    : { building: false, line: null };
+  const { building, taken, line } = state === "open" || state === "claimed"
+    ? await markBuilding(settings, deps, request, name)
+    : { building: false, taken: false, line: null };
   if (line) done.push(line);
+  // Another builder moved it first: the claim stays and no lead starts.
+  if (taken) return { items: [], text: done.join("\n") };
   const ledFrom = building
     ? requests.map((r) => r === request ? { ...r, status: "building" } : r)
     : requests;

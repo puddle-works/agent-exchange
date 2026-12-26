@@ -1004,6 +1004,91 @@ Deno.test("Y455: a handoff opened while agreed tells its lead to stop if another
   assertStringIncludes(one.hc.calls.find((c) => c[0] === "run")!.at(-1)!, stop);
 });
 
+/** Capture's refusal when another builder started the request first. */
+const ALREADY_BUILDING =
+  "Can't start building a request that is building; it must be agreed. (invalid_state)";
+
+/** A fake Capture where another builder wins the race inside start_building. */
+function raced(requests: FakeRequest[]) {
+  return capture(requests, {
+    startBuilding: (id) => {
+      requests.find((r) => r.id === id)!.status = "building";
+      return Promise.resolve(refused(ALREADY_BUILDING));
+    },
+  });
+}
+
+/** A claimed handoff on a building request is led by the lead phrase. */
+const CLAIM_WARNING = (n: number) =>
+  `while it does, "start a factory lead for #${n}" would lead that builder's build`;
+const TAKEN = (n: number) =>
+  `Another builder moved #${n} to building first, so this exchange won't build it.`;
+
+Deno.test("Y526: when another builder wins the race, pick-up keeps the claim, says so, and offers no retry or next step", async () => {
+  // The fallback path, then the open-handoff path.
+  for (const path of ["fallback", "open"] as const) {
+    const dir = await exchange();
+    const r42 = { ...R42 };
+    if (path === "open") {
+      await run(
+        { number: 42 },
+        settings(dir),
+        deps(dir, { swamp: capture([{ ...R42 }]).swamp }),
+      );
+    }
+    const { swamp, calls } = raced([r42]);
+    const { items, text } = await run(
+      { number: 0 },
+      settings(dir),
+      deps(dir, { swamp }),
+    );
+    assertEquals(
+      items.map((i) => [i.number, i.state]),
+      [[42, "claimed"]],
+      path,
+    );
+    assert(
+      await exists(`${dir}/${SYN(42, 2).replace("syn.md", "syn-ack.md")}`),
+      path,
+    );
+    assertStringIncludes(text, TAKEN(42), path);
+    assertStringIncludes(text, "handoff=request-42-v2", path);
+    assertStringIncludes(text, CLAIM_WARNING(42), path);
+    assertEquals(text.includes("allowBuilding"), false, path);
+    assertEquals(text.includes("To try again"), false, path);
+    assertEquals(text.includes(NEXT_STEP(42)), false, path);
+    assertEquals(
+      text.includes("When the build result is recorded"),
+      false,
+      path,
+    );
+    // Capture is read again after the refusal to see why.
+    assertEquals(
+      swampVerbs(calls).slice(-2),
+      ["start_building", "query"],
+      path,
+    );
+    assertEquals(await porcelain(dir), "", path);
+  }
+});
+
+Deno.test("Y526: a refusal that leaves the request agreed still offers the retry", async () => {
+  const dir = await exchange();
+  const { swamp } = capture([R42], {
+    startBuilding: () => Promise.resolve(refused(NOT_A_BUILDER)),
+  });
+  const { text } = await run(
+    { number: 0 },
+    settings(dir),
+    deps(dir, { swamp }),
+  );
+  assertEquals(text.includes(TAKEN(42)), false);
+  assertStringIncludes(
+    text,
+    `To try again, say "start a factory lead for #42".`,
+  );
+});
+
 Deno.test("R7: with nothing to pick up, the answer is the whenEmpty line exactly", async () => {
   const dir = await exchange();
   const { items, text } = await run(
@@ -4044,6 +4129,32 @@ Deno.test("#23: a request this exchange already claimed, now building, still get
   assertEquals(swampVerbs(raw.calls), ["query"]);
   const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
   assertStringIncludes(task, BUILDING_OK(42));
+});
+
+Deno.test("Y526: when another builder wins the race, handAndStartLead keeps the claim and starts no lead", async () => {
+  const dir = await exchange();
+  const { swamp, calls } = raced([{ ...R42 }]);
+  const one = oneDeps(dir, { swamp });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(answer.items, []);
+  assertEquals(one.hc.calls.filter((c) => c[0] === "run"), []);
+  assert(await exists(`${dir}/${H42}/syn-ack.md`));
+  assertStringIncludes(answer.text, `Claimed ${H42}`);
+  assertStringIncludes(answer.text, TAKEN(42));
+  assertStringIncludes(answer.text, "handoff=request-42-v2");
+  assertStringIncludes(answer.text, CLAIM_WARNING(42));
+  assertEquals(answer.text.includes("allowBuilding"), false);
+  assertEquals(swampVerbs(calls), [
+    "query",
+    "export_outcome_spec",
+    "start_building",
+    "query",
+  ]);
+  assertEquals(await porcelain(dir), "");
 });
 
 Deno.test("Y468: an open handoff whose request another builder moved to building is refused; nothing is claimed or started", async () => {
