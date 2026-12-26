@@ -9,10 +9,14 @@ not on any real hub.
 request 44e19b0f, version 1), and CLAUDE.md says anything beyond it needs a new
 spec. On 24 Dec 2026 Mark chose QSPEC (a): the queue needs its own version of
 that spec, and his HUB-SHAPE (a) answer is not its agreement. Version 2 of
-request 44e19b0f, which adds the queue, is drafted in
+request 44e19b0f, which adds the queue, is described in
 [`spec/requests/44e19b0f-c032-454e-818b-b9902c14860e/revision-v2.md`](../../spec/requests/44e19b0f-c032-454e-818b-b9902c14860e/revision-v2.md).
-It is proposed on Capture's Desk for Mark to agree once the Mac desk is back
-from 26 Dec. Until then the released queue has no agreed spec. (On 23 Dec Mark
+It was agreed on Capture's Desk on 26 Dec 2026 at 12:31Z, specHash
+`3c2f000e5585b824912c253904b772faa406201f4a7cbe9bbc259fec5c694ff8`, and Mark
+chose to keep that agreement (Y458 keep). The committed copy,
+`outcome-spec.v2-draft.json`, had a stray `"version": 1` inside its
+specification, which Capture's spec content doesn't carry, so its own hash
+differed; with that line removed it hashes to the agreed value. (On 23 Dec Mark
 had first chosen QSPEC (b), treating HUB-SHAPE (a) as the agreement; he reopened
 it and changed it to (a).)
 

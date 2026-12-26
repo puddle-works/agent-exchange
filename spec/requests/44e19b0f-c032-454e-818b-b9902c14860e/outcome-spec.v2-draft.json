@@ -9,7 +9,6 @@
     "url": "http://127.0.0.1:3002/requests/44e19b0f-c032-454e-818b-b9902c14860e"
   },
   "specification": {
-    "version": 1,
     "problemStatement": "Capture, Factory and herdr agents can't hand work to one another, so it's all done by hand. Capture's reviews run through a cli-agent-style behavior, and Factory's reviews run as a Claude Code subagent, so neither is recorded in the agent exchange. To move an agreed request from Capture to Factory, the owner lists their agreed requests, copies outcome-spec-<id> into ~/.factory-build/<id> and runs start_building. The hc lead, reviewer and worker templates exist, but nothing in swamp drives them or reads the exchange.",
     "desiredOutcome": "Work passes between Capture, Factory and herdr agents as handoffs in the exchange (~/git/agent-exchange). A single phrase makes Factory pick up the next piece of work. Herdr reviewers and workers can be started wherever a review or a separate piece of work is needed. Every handoff, claim, close and verdict is a Git commit, so the Nightwire Exchange panel shows it. Work can also be handed through a queue on a shared swamp serve hub, so Herdr on the Mac and Amp threads, on the Mac or in an orb, take jobs from one place, only one of them holds a job at a time, and a stuck agent shows there with what it waits for.",
     "scope": {
