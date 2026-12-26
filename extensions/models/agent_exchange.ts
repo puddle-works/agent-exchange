@@ -1195,12 +1195,75 @@ const requestHandoff = (r: StoredRequest, version: number) =>
 
 /** The owner's go-ahead: in every new syn.md and every lead's first task. */
 function goAhead(number: number): string {
-  return `The owner has asked for the build to start. Run start_building on #${number} and go straight on into the build without asking first. If #${number} isn't agreed, stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+  return `The owner has asked for the build to start. Picking up this handoff moves #${number} to building in Capture; if Capture still shows it as agreed, run start_building on #${number}. Go straight on into the build without asking first. If #${number} is neither agreed nor building, stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
 }
 
 /** What a lead's task adds when its request is already building. */
 function buildingOk(number: number): string {
   return `#${number} is already building, and the owner allows this lead to go on with it: skip start_building and build.`;
+}
+
+/** Capture's reason from a failed nested swamp run, without its JSON wrapper. */
+function reason(out: Ran): string {
+  const text = (out.stderr || out.stdout).trim();
+  try {
+    const why = (JSON.parse(text) as { error?: unknown }).error;
+    if (typeof why === "string") return oneLine(why).slice(0, 400);
+  } catch {
+    // Not JSON: show it as it is.
+  }
+  return oneLine(text).slice(0, 400) || `exit ${out.code}`;
+}
+
+/**
+ * Move a just-claimed request to building with Capture's start_building, as
+ * the owner. Only an agreed request is moved. A refusal is reported, not
+ * thrown: the claim is committed already and stays.
+ */
+async function markBuilding(
+  settings: GlobalArgs,
+  deps: Deps,
+  request: StoredRequest,
+): Promise<{ building: boolean; line: string | null }> {
+  if (request.status !== "agreed") return { building: false, line: null };
+  const out = await deps.swamp([
+    "behavior",
+    "run",
+    "capture",
+    "start_building",
+    "--repo-dir",
+    settings.captureRepoDir,
+    "--input",
+    `id=${request.id}`,
+    "--input",
+    `as=${settings.captureAs}`,
+    "--json",
+  ]);
+  const not = (why: string) => ({
+    building: false,
+    line: `Capture didn't move #${request.number} to building: ${why}`,
+  });
+  if (out.code === -1) {
+    return {
+      building: false,
+      line: `Capture may not have moved #${request.number} to building: ${
+        reason(out)
+      }. Check its status before building.`,
+    };
+  }
+  if (out.code !== 0) return not(reason(out));
+  try {
+    const status = artifact(out, `request-${request.id}`).status;
+    if (status !== "building") {
+      return not(`its answer shows it as ${oneLine(String(status))}.`);
+    }
+  } catch (e) {
+    return not(e instanceof Error ? e.message : String(e));
+  }
+  return {
+    building: true,
+    line: `Capture now shows #${request.number} as building.`,
+  };
 }
 
 /** The phrase that starts a factory lead on #number. */
@@ -1312,7 +1375,7 @@ async function handNumber(
   };
 }
 
-function pickedUp(item: Item, how: string): Answer {
+function pickedUp(item: Item, how: string, building: string | null): Answer {
   return {
     items: [item],
     text: [
@@ -1320,6 +1383,7 @@ function pickedUp(item: Item, how: string): Answer {
       `Handoff: ${item.name}, claimed at ${item.path} (exchange commit ${
         item.commit!.slice(0, 7)
       }).`,
+      ...(building ? [building] : []),
       `Spec: ${item.spec}`,
       nextStep(item.number!),
       closeLine(item.name),
@@ -1349,14 +1413,19 @@ async function pickUp(settings: GlobalArgs, deps: Deps): Promise<Answer> {
     const request = byId.get(facts.request);
     if (!request || agreedVersion(request) !== facts.version) continue;
     const commit = await claimAt(settings, deps, RECIPIENT, sender, item.name);
-    return pickedUp({
-      ...item,
-      state: "claimed",
-      number: facts.number,
-      title: facts.title,
-      spec: `${dir}/${facts.spec}`,
-      commit,
-    }, "the newest open handoff");
+    const { line } = await markBuilding(settings, deps, request);
+    return pickedUp(
+      {
+        ...item,
+        state: "claimed",
+        number: facts.number,
+        title: facts.title,
+        spec: `${dir}/${facts.spec}`,
+        commit,
+      },
+      "the newest open handoff",
+      line,
+    );
   }
   // None: the most recently agreed request the owner is on, handed then claimed.
   const mine = await mineAgreed(settings, deps);
@@ -1376,9 +1445,11 @@ async function pickUp(settings: GlobalArgs, deps: Deps): Promise<Answer> {
     if (await stateOf(`${dir}/${path}`)) continue;
     const item = await hand(settings, deps, r, v);
     const commit = await claimAt(settings, deps, RECIPIENT, sender, item.name);
+    const { line } = await markBuilding(settings, deps, r);
     return pickedUp(
       { ...item, state: "claimed", commit },
       "no handoff was open, so the most recently agreed request you're on was handed and claimed",
+      line,
     );
   }
   return { items: [], text: WHEN_EMPTY };
@@ -2433,8 +2504,17 @@ async function handClaimAndLead(
       return stopped("Claiming it", "claim it and start its lead", e);
     }
   }
+  // Claimed now or before: Capture shows it as building, and its lead is told
+  // so. A cancelled or closed handoff's request is left as it is.
+  const { building, line } = state === "open" || state === "claimed"
+    ? await markBuilding(settings, deps, request)
+    : { building: false, line: null };
+  if (line) done.push(line);
+  const ledFrom = building
+    ? requests.map((r) => r === request ? { ...r, status: "building" } : r)
+    : requests;
   try {
-    const led = await leadOn(number, settings, deps, requests);
+    const led = await leadOn(number, settings, deps, ledFrom);
     return { items: led.items, text: [...done, led.text].join("\n") };
   } catch (e) {
     if (!done.length) throw e;
@@ -2491,7 +2571,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.24.3",
+  version: "2026.12.26.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -2548,6 +2628,12 @@ export const model = {
         "Exchange git runs without global or system config and refuses the exchange's own hooks, and cancel stops a withdrawn handoff. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.26.1",
+      description:
+        "Pick-up and handAndStartLead move a just-claimed, agreed request to building with Capture's start_building, and the go-ahead accepts a building request. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   resources: {
     result: {
@@ -2567,7 +2653,7 @@ export const model = {
   methods: {
     run: {
       description:
-        "Hand Capture request #number to factory (export its agreed outcome spec and open a handoff with its path), or with 0 pick up the last thing: claim the newest open Capture handoff to factory, or else hand and claim the most recently agreed request you are on.",
+        "Hand Capture request #number to factory (export its agreed outcome spec and open a handoff with its path), or with 0 pick up the last thing: claim the newest open Capture handoff to factory, or else hand and claim the most recently agreed request you are on. Once claimed, an agreed request is moved to building with Capture's start_building; a refusal is reported and the claim stays.",
       arguments: RunArgsSchema,
       execute: (args: RunArgs, context: MethodContext) =>
         writeResult(context, args, behaviour.run(args, context.globalArgs)),
@@ -2632,7 +2718,7 @@ export const model = {
     },
     handAndStartLead: {
       description:
-        "One phrase for Capture request #number (agreed or building): hand its latest agreed spec to factory unless it is handed, claim the handoff unless it is claimed, and start a factory lead on it as startLead does, with its own tab in the Herdr window (herdr-app terminal.keep). The handoff and the lead's task carry the owner's go-ahead to build. A lead already live on it is named, with its tab, and nothing is started. If a step fails, the steps done stay recorded and the answer says what is left.",
+        "One phrase for Capture request #number (agreed or building): hand its latest agreed spec to factory unless it is handed, claim the handoff unless it is claimed, move an agreed request to building with Capture's start_building (a refusal is reported), and start a factory lead on it as startLead does, with its own tab in the Herdr window (herdr-app terminal.keep). The handoff and the lead's task carry the owner's go-ahead to build. A lead already live on it is named, with its tab, and nothing is started. If a step fails, the steps done stay recorded and the answer says what is left.",
       arguments: HandAndStartLeadArgsSchema,
       execute: (
         args: z.infer<typeof HandAndStartLeadArgsSchema>,

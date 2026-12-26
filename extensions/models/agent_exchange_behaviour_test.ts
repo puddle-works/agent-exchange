@@ -221,13 +221,48 @@ function outcomeSpec(r: FakeRequest) {
   };
 }
 
-/** A swamp that plays Capture's stored data and its two methods. */
-function capture(requests: FakeRequest[]) {
+/** Capture's answer when start_building is refused, as swamp prints it. */
+const NOT_A_BUILDER =
+  "As the outcome owner you can't start building unless you are a builder in the people list. (not_allowed)";
+const refused = (why: string) => ({
+  code: 1,
+  stdout: "",
+  stderr: JSON.stringify({ error: why, code: "method_execution_failed" }),
+});
+
+/**
+ * A swamp that plays Capture's stored data and its methods. start_building
+ * moves the request to building unless `startBuilding` answers instead; it
+ * gets the request's id.
+ */
+function capture(
+  requests: FakeRequest[],
+  opts: {
+    startBuilding?: (
+      id: string,
+    ) => Promise<{ code: number; stdout: string; stderr: string } | void>;
+  } = {},
+) {
   const calls: string[][] = [];
-  const swamp: Exec = (args) => {
+  const swamp: Exec = async (args) => {
     calls.push(args);
     const ok = (body: unknown) =>
       Promise.resolve({ code: 0, stdout: JSON.stringify(body), stderr: "" });
+    if (
+      args[0] === "behavior" && args[1] === "run" &&
+      args[3] === "start_building"
+    ) {
+      const id = args.find((a) => a.startsWith("id="))!.slice(3);
+      const answer = await opts.startBuilding?.(id);
+      if (answer) return answer;
+      const r = requests.find((x) => x.id === id)!;
+      return ok({
+        dataArtifacts: [{
+          name: `request-${id}`,
+          attributes: { ...stored(r), status: "building" },
+        }],
+      });
+    }
     if (args[0] === "data" && args[1] === "query") {
       return ok({ results: requests.map(stored) });
     }
@@ -287,7 +322,7 @@ const SYN = (n: number, v: number) =>
 
 /** The owner's go-ahead that syn.md and the lead's task carry. */
 const GO_AHEAD = (n: number) =>
-  `The owner has asked for the build to start. Run start_building on #${n} and go straight on into the build without asking first. If #${n} isn't agreed, stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
+  `The owner has asked for the build to start. Picking up this handoff moves #${n} to building in Capture; if Capture still shows it as agreed, run start_building on #${n}. Go straight on into the build without asking first. If #${n} is neither agreed nor building, stop and tell the owner instead of building. Questions on the spec, and approvals before merge, push, release or publish, still come to the owner.`;
 /** What a lead's task adds when its request is already building. */
 const BUILDING_OK = (n: number) =>
   `#${n} is already building, and the owner allows this lead to go on with it: skip start_building and build.`;
@@ -793,6 +828,139 @@ Deno.test("R7: the fallback skips a request whose handoff for that version exist
     deps(dir, { swamp: capture([older, R42]).swamp }),
   );
   assertEquals(items.map((i) => i.number), [10]);
+});
+
+/** The start_building calls a fake Capture saw. */
+const startCalls = (calls: string[][]) =>
+  calls.filter((c) => c[3] === "start_building");
+
+Deno.test("AXSYNC-3: pick-up of an open handoff moves its request to building, as the owner, after the claim is committed", async () => {
+  const dir = await exchange();
+  const r43: FakeRequest = {
+    ...R42,
+    id: "bbbbbbbb-0000-4000-8000-000000000043",
+    number: 43,
+    title: "Forty-three",
+    agreedVersion: 1,
+  };
+  await run(
+    { number: 43 },
+    settings(dir),
+    deps(dir, { swamp: capture([R42, r43]).swamp }),
+  );
+  const seen: Array<{ claimed: boolean; clean: string }> = [];
+  const { swamp, calls } = capture([R42, r43], {
+    startBuilding: async () => {
+      seen.push({
+        claimed: await exists(
+          `${dir}/${SYN(43, 1).replace("syn.md", "syn-ack.md")}`,
+        ),
+        clean: await porcelain(dir),
+      });
+    },
+  });
+  const { items, text } = await run(
+    { number: 0 },
+    settings(dir),
+    deps(dir, { swamp }),
+  );
+  assertEquals(items.map((i) => [i.number, i.state]), [[43, "claimed"]]);
+  assertEquals(swampVerbs(calls), ["query", "start_building"]);
+  const [call] = startCalls(calls);
+  assertEquals(call.slice(0, 4), [
+    "behavior",
+    "run",
+    "capture",
+    "start_building",
+  ]);
+  assert(call.includes(`id=${r43.id}`));
+  assert(call.includes(`as=${OWNER}`));
+  assertEquals(call[call.indexOf("--repo-dir") + 1], DESK);
+  // Capture is told only once the claim is in the exchange's history.
+  assertEquals(seen, [{ claimed: true, clean: "" }]);
+  assertStringIncludes(text, "Capture now shows #43 as building.");
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("AXSYNC-3: the fallback hands, claims, then moves the request to building", async () => {
+  const dir = await exchange();
+  const { swamp, calls } = capture([R42]);
+  const { items, text } = await run(
+    { number: 0 },
+    settings(dir),
+    deps(dir, { swamp }),
+  );
+  assertEquals(items.map((i) => [i.number, i.state]), [[42, "claimed"]]);
+  assertEquals(swampVerbs(calls), [
+    "query",
+    "list_requests",
+    "export_outcome_spec",
+    "start_building",
+  ]);
+  assert(startCalls(calls)[0].includes(`id=${R42.id}`));
+  assertStringIncludes(text, "Capture now shows #42 as building.");
+  assertEquals(await count(dir), 3, "start_building adds no exchange commit");
+});
+
+Deno.test("AXSYNC-3: when Capture refuses start_building the claim stays and the answer gives Capture's reason", async () => {
+  for (
+    const answer of [refused(NOT_A_BUILDER), {
+      code: -1,
+      stdout: "",
+      stderr: "swamp: timed out",
+    }]
+  ) {
+    const dir = await exchange();
+    const { swamp } = capture([R42], {
+      startBuilding: () => Promise.resolve(answer),
+    });
+    const { items, text } = await run(
+      { number: 0 },
+      settings(dir),
+      deps(dir, { swamp }),
+    );
+    assertEquals(items.map((i) => [i.number, i.state]), [[42, "claimed"]]);
+    assert(
+      await exists(`${dir}/${SYN(42, 2).replace("syn.md", "syn-ack.md")}`),
+    );
+    assertStringIncludes(
+      text,
+      answer.code === 1
+        ? "Capture didn't move #42 to building:"
+        : "Capture may not have moved #42 to building:",
+    );
+    assertEquals(text.includes("Capture now shows"), false);
+    assertStringIncludes(
+      text,
+      answer.code === 1 ? NOT_A_BUILDER : "swamp: timed out",
+    );
+    // Capture's JSON wrapper is not shown, only its reason.
+    assertEquals(text.includes("method_execution_failed"), false);
+    assertEquals(await porcelain(dir), "");
+  }
+});
+
+Deno.test("AXSYNC-3: a start_building answer that doesn't show building is not reported as building", async () => {
+  const dir = await exchange();
+  const { swamp } = capture([R42], {
+    startBuilding: (id) =>
+      Promise.resolve({
+        code: 0,
+        stdout: JSON.stringify({
+          dataArtifacts: [{
+            name: `request-${id}`,
+            attributes: { ...stored(R42), status: "agreed" },
+          }],
+        }),
+        stderr: "",
+      }),
+  });
+  const { text } = await run(
+    { number: 0 },
+    settings(dir),
+    deps(dir, { swamp }),
+  );
+  assertStringIncludes(text, "Capture didn't move #42 to building:");
 });
 
 Deno.test("R7: with nothing to pick up, the answer is the whenEmpty line exactly", async () => {
@@ -3266,7 +3434,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.24.3");
+  assertEquals(model.version, "2026.12.26.1");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -3298,7 +3466,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.24.3 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.26.1 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -3317,9 +3485,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.24.3 with its setti
     "2026.12.23.1",
     "2026.12.24.1",
     "2026.12.24.2",
+    "2026.12.24.3",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.24.3");
+  assertEquals(model.version, "2026.12.26.1");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -3415,7 +3584,7 @@ const RUN_ARGS_V2 = (dir: string) => [
   ...RUN_ARGS(dir).slice(0, 11),
   "handoff=request-42-v2",
   "claude-lead",
-  TASK(dir, 2, false),
+  TASK(dir, 2),
 ];
 
 const filesOf = async (dir: string, rev: string) =>
@@ -3522,8 +3691,12 @@ Deno.test("O-R2: one phrase on an agreed request hands, claims and starts a lead
   assertEquals(await porcelain(dir), "");
   assertEquals(await firstLine(dir, R42_RECORD), "terminal: t9");
   assertEquals(hc.calls.filter((c) => c[0] === "run"), [RUN_ARGS_V2(dir)]);
-  // PR1: Capture is read once and exported once.
-  assertEquals(swampVerbs(swampCalls), ["query", "export_outcome_spec"]);
+  // PR1: Capture is read once and exported once; AXSYNC-3: then building.
+  assertEquals(swampVerbs(swampCalls), [
+    "query",
+    "export_outcome_spec",
+    "start_building",
+  ]);
 
   const hand = (await sh(dir, "rev-parse", "HEAD~2")).trim();
   const claimed = (await sh(dir, "rev-parse", "HEAD~1")).trim();
@@ -3567,7 +3740,7 @@ Deno.test("O-R3: an open handoff is claimed and led, a claimed one is led, and n
     leadSettings(dir),
     oneDeps(dir, { swamp: open.swamp }).deps,
   );
-  assertEquals(swampVerbs(open.calls), ["query"]);
+  assertEquals(swampVerbs(open.calls), ["query", "start_building"]);
   assertEquals(await count(dir), before + 2);
   assertEquals(await filesOf(dir, "HEAD~1"), [`${H42}/syn-ack.md`]);
   assertEquals(opened.items[0].terminal, "t9");
@@ -3795,12 +3968,20 @@ Deno.test("#23: with allowBuilding a building request is handed at its latest ag
   assertStringIncludes(task, BUILDING_OK(42));
 });
 
-Deno.test("#23: an agreed request's lead is told to stop if it isn't agreed, with no building allowance", async () => {
+Deno.test("#23: a lead on a request still agreed is told to stop if it is neither agreed nor building, with no building allowance", async () => {
   const dir = await exchange();
-  const one = oneDeps(dir);
+  // Capture refuses start_building, so #42 is still agreed when the lead starts.
+  const one = oneDeps(dir, {
+    swamp: capture([R42], {
+      startBuilding: () => Promise.resolve(refused(NOT_A_BUILDER)),
+    }).swamp,
+  });
   await handAndStartLead({ number: 42 }, leadSettings(dir), one.deps);
   const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
-  assertStringIncludes(task, "If #42 isn't agreed, stop and tell the owner");
+  assertStringIncludes(
+    task,
+    "If #42 is neither agreed nor building, stop and tell the owner",
+  );
   assertEquals(task.includes("already building"), false);
   assertEquals(task.includes("one already building is fine"), false);
   const syn = await Deno.readTextFile(`${dir}/${SYN(42, 2)}`);
@@ -3811,18 +3992,125 @@ Deno.test("#23: a request this exchange already handed, now building, still gets
   for (const state of ["open", "claimed"] as const) {
     const dir = await exchange();
     await leadHandoff(dir, 42, 1, state);
-    const one = oneDeps(dir, {
-      swamp: captureRaw([request42("building", [[1, "agreed"]])]).swamp,
-    });
+    const raw = captureRaw([request42("building", [[1, "agreed"]])]);
+    const one = oneDeps(dir, { swamp: raw.swamp });
     const answer = await handAndStartLead(
       { number: 42 },
       leadSettings(dir),
       one.deps,
     );
     assertEquals(answer.items[0]?.terminal, "t9", state);
+    // AXSYNC-3: already building, so start_building isn't run again.
+    assertEquals(swampVerbs(raw.calls), ["query"], state);
     const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
     assertStringIncludes(task, BUILDING_OK(42), state);
   }
+});
+
+Deno.test("AXSYNC-3: handAndStartLead moves an agreed request to building after the claim and before the lead starts", async () => {
+  const dir = await exchange();
+  const log: string[] = [];
+  const { swamp, calls } = capture([R42], {
+    startBuilding: async () => {
+      log.push(
+        `start_building claimed=${await exists(
+          `${dir}/${H42}/syn-ack.md`,
+        )} clean=${(await porcelain(dir)) === ""}`,
+      );
+    },
+  });
+  const hc = leadHc({
+    onRun: () => {
+      log.push("hc run");
+      return Promise.resolve();
+    },
+  });
+  const one = oneDeps(dir, { swamp, hc });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(log, ["start_building claimed=true clean=true", "hc run"]);
+  const call = startCalls(calls)[0];
+  assert(call.includes(`id=${R42.id}`));
+  assert(call.includes(`as=${OWNER}`));
+  assertStringIncludes(answer.text, "Capture now shows #42 as building.");
+  // The lead is told #42 is building and to skip start_building.
+  const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
+  assertEquals(task, TASK(dir, 2));
+  assertEquals(answer.items[0].terminal, "t9");
+});
+
+Deno.test("AXSYNC-3: when Capture refuses start_building, handAndStartLead still starts the lead and says why", async () => {
+  const dir = await exchange();
+  const one = oneDeps(dir, {
+    swamp: capture([R42], {
+      startBuilding: () => Promise.resolve(refused(NOT_A_BUILDER)),
+    }).swamp,
+  });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(answer.items[0].terminal, "t9");
+  assertStringIncludes(
+    answer.text,
+    `Capture didn't move #42 to building: ${NOT_A_BUILDER}`,
+  );
+  const task = one.hc.calls.find((c) => c[0] === "run")!.at(-1)!;
+  assertEquals(task, TASK(dir, 2, false));
+});
+
+Deno.test("AXSYNC-3: a cancelled or closed handoff whose request is still agreed is not moved to building", async () => {
+  for (const state of ["cancelled", "closed"] as const) {
+    const dir = await exchange();
+    if (state === "closed") {
+      await leadHandoff(dir, 42, 1, "closed");
+    } else {
+      await leadHandoff(dir, 42, 1, "claimed");
+      await cancel(
+        cancelArgs(),
+        leadSettings(dir),
+        deps(dir, { hc: leadHc().hc }),
+      );
+    }
+    const raw = captureRaw([request42("agreed", [[1, "agreed"]])]);
+    const answer = await handAndStartLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { swamp: raw.swamp, hc: never, herdrApp: never }),
+    );
+    assertEquals(answer.items, [], state);
+    assertStringIncludes(
+      answer.text,
+      state === "closed" ? "closed" : "cancelled",
+    );
+    assertEquals(swampVerbs(raw.calls), ["query"], state);
+  }
+});
+
+Deno.test("AXSYNC-3: handing a request without claiming it leaves its status alone", async () => {
+  const dir = await exchange();
+  const { swamp, calls } = capture([R42]);
+  await run({ number: 42 }, settings(dir), deps(dir, { swamp }));
+  assertEquals(startCalls(calls), []);
+});
+
+Deno.test("AXSYNC-3: a claimed handoff whose request is still agreed is moved to building when the phrase is said again", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const raw = capture([{ ...R42, agreedVersion: 1 }]);
+  const one = oneDeps(dir, { swamp: raw.swamp });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    leadSettings(dir),
+    one.deps,
+  );
+  assertEquals(swampVerbs(raw.calls), ["query", "start_building"]);
+  assertStringIncludes(answer.text, "Capture now shows #42 as building.");
+  assertEquals(answer.items[0].terminal, "t9");
 });
 
 Deno.test("O-R7: a live lead the window shows is named with its tab; nothing is started and no keep", async () => {
@@ -4060,4 +4348,7 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
   // 2026.12.24.3 changes how git runs and adds cancel, not the settings.
   assertEquals(upgrades[8].toVersion, "2026.12.24.3");
   assertEquals(upgrades[8].upgradeAttributes({ ...old }), old);
+  // 2026.12.26.1 moves a picked-up request to building, not the settings.
+  assertEquals(upgrades[9].toVersion, "2026.12.26.1");
+  assertEquals(upgrades[9].upgradeAttributes({ ...old }), old);
 });

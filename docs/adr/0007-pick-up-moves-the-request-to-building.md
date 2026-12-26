@@ -1,0 +1,64 @@
+# 0007: Picking up a handoff moves its request to building in Capture
+
+## Status
+
+Accepted (2026-12-26). Built in agent-exchange 2026.12.26.1, not yet published.
+It answers issue
+[#25](https://github.com/puddle-works/agent-exchange/issues/25). Mark chose
+AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
+
+## Context
+
+- Capture's `building` status is how builders mark a request as taken, and the
+  owner's rule is that picking up a request moves it to Building.
+- Pick-up ("pick up the last thing from capture", `run` with 0) claimed a
+  handoff but never touched Capture: the extension only read Capture
+  (`data query`, `list_requests`, `export_outcome_spec`). `handAndStartLead`
+  asked the lead it started to run `start_building`, so Building depended on an
+  agent following its task, and plain pick-up starts no lead at all.
+- On the Desk, #615 was handed and claimed on 22 Dec 2026 and Capture still
+  showed it as agreed four days later.
+- The agreed spec keeps `start_building` in this extension's reach: only the
+  Capture steps after it (`record_build_result` and the rest) are the lead's.
+
+## Decision
+
+- Once a claim is committed, both pick-up paths and `handAndStartLead` run
+  Capture's `start_building --input id=<request> --input as=<captureAs>` for a
+  request Capture shows as agreed. A request already `building` is left alone.
+- Capture is told only after the claim is in the exchange's history, so a
+  request never shows as building with no claim behind it.
+- A refusal (for example, the owner isn't a builder in Capture's people list, or
+  the agreed spec has nothing to release it on), or an answer that doesn't show
+  `building` is reported in the answer: "Capture didn't move #N to building:
+  <Capture's reason>". A call cut at its 8 s bound says Capture may not have
+  moved it, since swamp may have written the change before the cut. The claim
+  stays and nothing is undone. Saying the phrase again tries again.
+- `handAndStartLead` runs `start_building` only for a handoff it has just
+  claimed or finds claimed. A cancelled or closed handoff's request is left as
+  it is, so stopped work never shows as building.
+- When `start_building` worked, `handAndStartLead` tells the lead that the
+  request is building and to skip `start_building`. When Capture refused, the
+  lead still starts and is told to run `start_building` itself.
+- The go-ahead in every new `syn.md` now says pick-up moves the request to
+  building, and that a lead stops only if the request is neither agreed nor
+  building. Without that change, a lead started later with `/lead` on a handoff
+  pick-up had moved to building would read "stop if it isn't agreed" and stop.
+
+## Consequences
+
+- Capture shows a picked-up request as Building at once, whether or not a lead
+  is started, and the Capture page and `list_requests` agree with the exchange.
+- Each pick-up makes one more Capture call, about 0.8 s on the Desk and bounded
+  at 8 s like the read. A phrase normally takes about 3 s, inside puddlerouter's
+  15 s. In the worst case the fallback pick-up now makes four bounded Capture
+  calls in a row (up to 32 s, from 24 s). The claim is committed before
+  `start_building` starts, so a run cut by the router loses only its answer.
+- `run` with a number (hand only, no claim) still doesn't touch Capture's
+  status.
+- `handAndStartLead`'s refusal of a `building` request this exchange hasn't
+  handed (ADR-0004) is unchanged: pick-up only moves a request it has just
+  claimed.
+- A handoff whose request Capture refuses to move stays claimed while Capture
+  shows it as agreed. The answer says so, so the owner can fix the cause and say
+  the phrase again.
