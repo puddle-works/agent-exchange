@@ -26,9 +26,13 @@ manager's call Y690 (a) on puddlerouter's 15 s, which the owner can reverse.
   confirmed in time gets its tab and lead record as before. One that isn't is
   ended and removed as before, and the answer names the limit used.
 - Y690 (a): puddlerouter's 15 s is left as it is. A start that takes longer than
-  the phrase's 15 s may leave the router with no answer to show, but the method
-  keeps going: the lead still starts and is recorded, and saying the phrase
-  again names the live lead and starts nothing. Changing puddlerouter would be a
+  the phrase's 15 s may leave the router with no answer to show. If the router
+  leaves the run going, the lead still starts and is recorded. Saying the phrase
+  again while that start is still waiting for Herdr can start a second lead,
+  because only a terminal hc already shows as live stops a new one. So the
+  README tells the owner to wait until the start's limit has passed (60 s unless
+  set), or to ask "are the leads alive" first; once the lead is live, saying the
+  phrase again names it and starts nothing. Changing puddlerouter would be a
   separate request.
 - T777-2 (a): this version is built by the one agent-exchange writer, after #233
   and #757 (2026.12.27.1 and 2026.12.27.2).
@@ -39,5 +43,8 @@ manager's call Y690 (a) on puddlerouter's 15 s, which the owner can reverse.
 - A start that really fails is reported up to 60 s later than before, or as late
   as the instance's setting allows.
 - When the router stops waiting, the owner sees no answer for that phrase and
-  learns of the lead by saying the phrase again or with "are the leads alive".
+  learns of the lead with "are the leads alive", or by saying the phrase again
+  once the start's limit has passed. A repeat while the start is pending can
+  start a second lead; refusing a labelled lead that is still starting is left
+  for a later version.
 - `invokeAndParse`'s own timeouts are unchanged.

@@ -2657,11 +2657,12 @@ async function leadOn(
       ? "it did not answer in JSON"
       : (ran.stderr || ran.stdout).trim().slice(0, 300) ||
         `exit ${ran.code}`;
-    refuse(
-      `hc couldn't start a lead on ${name} within ${
-        startLimit / 1000
-      } s (startTimeoutMs): ${why}.`,
-    );
+    // Only a start cut by its bound names the limit; raising it can't help
+    // a start hc refused at once.
+    const within = ran.code === -1
+      ? ` within ${startLimit / 1000} s (startTimeoutMs)`
+      : "";
+    refuse(`hc couldn't start a lead on ${name}${within}: ${why}.`);
   }
   const address =
     typeof started!.address === "string" && ADDRESS.test(started!.address)

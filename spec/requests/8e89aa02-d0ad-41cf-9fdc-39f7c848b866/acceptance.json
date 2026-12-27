@@ -10,7 +10,8 @@
       "id": "AC2",
       "tests": [
         "S-AC2: a start never confirmed is ended and removed after the configured limit, and the answer names it",
-        "S-AC2: handAndStartLead waits the same configured limit"
+        "S-AC2: handAndStartLead waits the same configured limit",
+        "AX777-2: only a start that runs out of time names the limit"
       ]
     },
     {
@@ -30,13 +31,14 @@
       "id": "AC5",
       "tests": [
         "L2: a claimed handoff at Capture's agreed version starts one lead with the agreed arguments",
-        "L8: hc run failing or timing out ends any terminal by its name and records nothing",
-        "G1: startLead's hc run is bounded at 60 s by default; invokeAndParse's at its turn's time left (M2)"
+        "L8: hc run failing or timing out ends any terminal by its name and records nothing"
       ]
     },
     {
       "id": "AC6",
-      "tests": [],
+      "tests": [
+        "AX777-1: the README and ADR-0011 say to wait out a pending start before saying the phrase again"
+      ],
       "manual": {
         "check": "README.md: startTimeoutMs in Settings, and \"How long a start may take\" with a worked example; docs/adr/0011-a-lead-start-may-take-60-seconds.md records T777-1, T777-2 and Y690 (a)."
       }
