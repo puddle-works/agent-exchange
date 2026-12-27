@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.27.5",
+  "reviewedAt": "2026-12-27T19:18:22Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. Request #233 (Y739), 02d0876..c5792d2 (2ba7629, 738998a, c5792d2), adds no setting, argument or credential path: the only code change in agent_exchange.ts is the WAIT_SECONDS constant (agent_exchange.ts:580-587, used at :590), the version (:3421) and an upgrade entry (:3508-3513). The new docs (docs/herdr-commands.md, docs/adr/0015-...) list hc and herdr-app command shapes with placeholders only; a grep of the added lines of git diff 02d0876 c5792d2 for e-mail shapes, token, password, secret, ghp_ and home paths found nothing. repoCredentials and the reviewRound refusals are unchanged since 2026.12.27.4. The tracked vaults/local_encryption/84ab376d-....yaml holds a vault definition (id, name, type, config.auto_generate, createdAt), no key; it predates this release (last touched in e7c287c), is unchanged here, and is not packaged (manifest.yaml additionalFiles). Earlier y553 run at 0333279 (OB/reviews/y553-ax233n-0333279.out): git-history-secrets 112 commits, 0 findings; privgate-publish PASS, 0 hard words. I checked that c5792d2's tree differs from 0333279 only by the unpackaged .4 report file swamp-extension-review/..._04180e13...json, so that run applies to this content, but I did not re-run it because swamp was not run in this review."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. No message text changed in #233 (Y739): the blocked answer still reads 'The agent <terminal> is waiting at a prompt:' with the last 12 screen lines (agent_exchange.ts:2056-2062), and a wait cut at its bound still surfaces as 'hc wait failed (exit -1): ...' through hcJson and failed() (:1920-1932, :1373-1379), which is what README.md:493-494, ADR-0015 and docs/herdr-commands.md now say it is. agent_exchange.ts still has no context.logger or console call (rg at c5792d2). The upgrade description (:3511) states the change and that no setting changes. Tests assert both texts: 'waiting at a prompt' (behaviour_test:5102, :5195) and 'hc wait failed' (:5139)."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. The error paths are unchanged; only how often they are reached changed. Each loop turn runs hc wait with --timeout min(30, time left), at least 1 (agent_exchange.ts:2036-2045); status error and blocked throw after one screen read (:2046-2062), and a non-zero exit, including exec's -1 when AbortSignal.timeout cuts the call (:380-406), throws from hcJson (:1926). The finally always runs hc kill and hc rm at LOOK_MS 3 s and removes the temp dir (:2139-2143). In reviewRound a blocked reviewer is caught into round.failed and followed by one hc get at LOOK_MS (:2374-2383), as before. I traced the ordering cases: blocked just after a check-in (next wait answers by its own check-in), blocked with a reply file present (readReply wins at :2053-2054, as before), and a hung wait (cut at 35 s, fails as an hc failure, not as blocked, as the docs now say). Carried low AX777-6 (startTimeoutMs not re-checked at run time) is unchanged and still unverified because swamp was not run."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. I ran the suite myself on a copy of the dry-run checkout at c5792d2, offline, with the Makefile's flags (--allow-read --allow-write --allow-run --allow-env): ok, 241 passed, 0 failed, up from 238 at 2026.12.27.4. The three new tests (behaviour_test:5102, :5139, :5195) take waitSeconds from behaviour.deps(settings), i.e. realDeps (agent_exchange.ts:589-602), not a test value, and sum each hc call's bound through the exported hcTimeoutMs (:431-447): blocked turn wait+read+kill+rm at most 44 s, cut wait wait+kill+rm exactly 41 s, blocked review round plus hc get at most 47 s; the cut-wait test also checks the three docs say 'a cut wait goes straight to hc kill and hc rm'. The upgrade tests cover the new entry (behaviour_test:3645-3648, :4738-4740). I ran five mutants of my own (OB/reviews/ax233y800-mut), all caught: WAIT_SECONDS 32 (3 tests fail), blocked screen read at 6 s (2), dropping the min with waitSeconds so the wait uses the whole time left (5), an extra hc get in the finally (16), and a 10 s wait margin (4). Earlier rounds' mutants (ax233l K1-K5, T1, T2; ax233w T1, T2; ax233n N1-N5) are on disk; I did not re-run them. Limit: the tests prove the sum of bounds, not wall-clock behaviour of a real hc. fmt --check lists 10 unformatted files, all unpackaged data, spec or optional files, none changed in #233; lint reports 1 problem, the existing unused n now at behaviour_test:4191 (was :4190)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. #233 (Y739) changes no write, record or retry: a turn now makes one hc wait per 30 s instead of per 60 s (agent_exchange.ts:587, :2036-2045), each wait read-only on hc's side, and a failed or cut wait is not retried but fails the turn, as before. reviewRound's run-once rule (record in HEAD or on disk, createNew) and rollback of a failed record commit are unchanged since 2026.12.27.4. Carried, unchanged: a reviewRound or invokeAndParse call killed from outside (for example by a caller's timeout) skips the finally (:2139-2143) and can leave the terminal; the shorter blocked report makes that less likely for a stuck agent but does not remove it."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. No method, argument, result field or workflow changed: queue.ts, workflows/ and the app definition have no diff in 02d0876..c5792d2, and Deps.limits.waitSeconds keeps its type (agent_exchange.ts:370-375). The observable change is timing: a blocked agent fails a turn within 44 s and a review round within 47 s, where it was 74 s and 77 s by the same sum. I checked the docs against the code: README.md:487-506 and :747-754, ADR-0015 and docs/herdr-commands.md give 30 s check-in, wait bound check-in + 5 s (WAIT_MARGIN_MS :429, hcTimeoutMs :441-446), read/kill/rm at 3 s (AFTER_START_MS :422, LOOK_MS :424, :2058-2060, :2140-2141), hc get 3 s (:2378), 35+3+3+3 = 44, 35+3+3 = 41 and 47; the old 60 s case at 65+9 = 74 s is right. In herdr-commands.md I checked the hc wait, hc read (invokeAndParse), hc get, hc ls (:2519) and kill/rm rows; I did not check every startLead and herdr-app row against the code. The bounds assume each call stops at SIGTERM (exec :392); ADR-0015 says so, and I did not check it against a live hc. The hc run bound before the first wait is the turn's time left (:2022), so a trust prompt is not covered by the 44 s; README.md:487-490 and ADR-0015 say it is reported as soon as hc run answers."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. #233 adds no timer, handle or process path: the check-in is a constant (agent_exchange.ts:587) passed into realDeps (:589-602), and every hc call still runs through exec with AbortSignal.timeout (:380-406) at hcTimeoutMs's bound, 35 s for a 30 s wait (:441-446). The only resource effect is twice as many short hc wait processes on a long turn (up to about 50 on the 25 min default turn, was about 25), each awaited before the next starts, none left running. The finally still kills and removes the agent and deletes the temp dir (:2139-2143), and reviewRound still confirms with hc get (:2378). The hcTimeoutMs fallback for a wait without --timeout is now 60 s ((30 + 30) * 1000, :446), but no caller omits --timeout (:2043-2044). #233 adds no setTimeout; the two in the file (:2616, :2735) are unchanged retry sleeps."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. Packaged files changed in #233: README.md, agent_exchange.ts and manifest.yaml (version only); the description, models and workflows lists are unchanged. docs/adr/0008, docs/adr/0015, docs/herdr-commands.md, the behaviour test and spec/requests/*/acceptance.json are not packaged (manifest.yaml additionalFiles lists README.md, LICENSE, the app definition and docs/hub/grants-queue.yaml). The dry run (OB/reviews/pre-ax233-y800.out) gives HASH OK 09c1d1de...f4, version 2026.12.27.5, public, with only the missing-report warning and the accepted deno-command (exec's swamp-quality-ignore, agent_exchange.ts:388, unchanged). The y553 run at 0333279, the same content (see credentials-secrets), gave hidden-text clean, 86 files, set EQUAL; prose-term-lint the known 6 in unpackaged CLAUDE.md and optional/launcher/README.md; release-fingerprint contentHash 09c1d1de...f4, clean, public, with the same harmless 'FP VERDICT MISMATCH, RC 1' from the '-' expected values as in the .4 report. I did not re-run these swamp gates. Lows: ADR-0015 says 'not yet published', true at this head, and needs a status-only commit after publish; README.md:503 and :506 link to ADR-0015 and docs/herdr-commands.md on GitHub main, which exist there only once c5792d2 is merged."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. No schema changed in #233: GlobalArgsSchema, the method argument schemas, ResultSchema and ReviewRoundSchema have no diff in 02d0876..c5792d2. The check-in is a module constant, not a setting, so it cannot be set outside its tested value. Carried from 2026.12.27.4, unchanged: ReviewRoundArgsSchema keeps round as plain z.number() with its rules in code (a standards note), and carried low AX777-3 (z.coerce on startTimeoutMs accepts ' 60000 ' and similar, all within range)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. No resource spec changed in #233. Both agent_exchange.ts specs keep lifetime 'infinite' and garbageCollection 20 (agent_exchange.ts:3519-3520, :3526-3527), and queue.ts is unchanged (queue.ts:568-569, :575-576). The shorter check-in writes no swamp data."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. #233 (Y739) adds and removes no method; the change is internal to invokeAndParse's wait loop (agent_exchange.ts:2036-2071) and is reached through invokeAndParse and reviewRound as before. The create-only records (question, decision, receipt, review request and verdict) and the queue's open, claim, heartbeat, close and list are unchanged (queue.ts has no diff)."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. No preflight changed in #233: reviewRound's checks before any write, invokeAndParse's start (the dialog check on first_message.sent false, agent_exchange.ts:2028-2034) and leadOn's checks have no diff in 02d0876..c5792d2. The new wait argument is clamped to 1..30 seconds in code (:2044), so no caller input reaches it. Carried low AX777-6 (startTimeoutMs not re-checked at run time) is unchanged and still unverified because swamp was not run."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. No writeResource name and no terminal name changed in #233: invokeAndParse still names its agent ax-<8 random letters or digits> (agent_exchange.ts:2002, suffix :605-611), which docs/herdr-commands.md now documents, and writeResult's 'result', invokeAndParse's 'response' and queue.ts's 'job-<id>' and 'result-<method>' are unchanged."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. #233 adds no read of swamp data, git or files. The wait loop still reads only the reply file in the turn's own temp dir (readReply, agent_exchange.ts:1978-1985, :2053) and the hc wait answer's status, ended and reason fields (:2046-2068), which docs/herdr-commands.md lists. Read paths from 2026.12.27.4 (reviewRound's git cat-file, unanswered(), leadOn's Capture and git reads) are unchanged."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.5, head c5792d27cdf3fc435b59bf3bc3a6d936ff60fbb8, content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4. manifest.yaml:3 and model.version (agent_exchange.ts:3421) are 2026.12.27.5. The upgrades run to 2026.12.27.1, .2, .3, .4 and .5 (:3485, :3491, :3497, :3503, :3509), one entry each; the new entry (:3508-3513) returns the old settings unchanged, which is right because #233 adds no setting, and tests check it (behaviour_test:3645-3648, :4738-4740). queue.ts stays 2026.12.24.2 with no diff, so it needs no entry. The last published release is 2026.12.27.4 at main 02d0876, the parent of 2ba7629 and so an ancestor of c5792d2; this report binds content hash 09c1d1deb5f3e432023900750c8e691542ccaffdbe55a569e81632446bdc93f4 at c5792d2."
+    }
+  ]
+}
