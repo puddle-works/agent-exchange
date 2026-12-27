@@ -2,10 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-24). Built in agent-exchange 2026.12.24.3, not yet published.
-The manager took AX-HOOK (a) for Mark on 24 Dec 2026 under AUTO-REC (a),
-following the HOOKFIX-105 a precedent; it is listed for him under "Taken for
-you".
+Accepted (2026-12-24). Built and published in agent-exchange 2026.12.24.3. The
+manager took AX-HOOK (a) for Mark on 24 Dec 2026 under AUTO-REC (a), following
+the HOOKFIX-105 a precedent; it is listed for him under "Taken for you".
 
 ## Context
 

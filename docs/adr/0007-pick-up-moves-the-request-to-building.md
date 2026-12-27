@@ -2,10 +2,10 @@
 
 ## Status
 
-Accepted (2026-12-26). Built in agent-exchange 2026.12.26.1, not yet published.
-It answers issue
-[#25](https://github.com/puddle-works/agent-exchange/issues/25). Mark chose
-AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
+Accepted (2026-12-26). Built and published in agent-exchange 2026.12.26.1. It
+answers issue [#25](https://github.com/puddle-works/agent-exchange/issues/25).
+Mark chose AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it
+here.
 
 ## Context
 

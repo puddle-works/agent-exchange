@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted (2026-12-24). Built in agent-exchange 2026.12.24.2, not yet published.
-It answers issues
+Accepted (2026-12-24). Built in agent-exchange 2026.12.24.2; published by
+2026.12.24.3 at the latest. It answers issues
 [#23](https://github.com/puddle-works/agent-exchange/issues/23),
 [#20](https://github.com/puddle-works/agent-exchange/issues/20) and
 [#24](https://github.com/puddle-works/agent-exchange/issues/24). The manager

@@ -5821,22 +5821,45 @@ Deno.test("AX777V2-2: the README's example start limit fits inside the start-lea
   }
 });
 
-Deno.test("AX777V2-1: of this month's 2026.12.27 builds, only this manifest version's ADR says it is not yet published", async () => {
+Deno.test("AX777V2-1: no ADR says it is not yet published for a version at or below the last published one", async () => {
+  // The last version published from main, from the publish history the
+  // coordinator holds (2026.12.24.3, 2026.12.26.1 and 2026.12.27.2 are
+  // published). Raise it when a later version is published.
+  const LAST_PUBLISHED = "2026.12.27.2";
+  const parts = (v: string) => v.split(".").map(Number);
+  const atOrBelow = (a: string, b: string) => {
+    const [x, y] = [parts(a), parts(b)];
+    for (let i = 0; i < Math.max(x.length, y.length); i++) {
+      if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
+    }
+    return true;
+  };
+  // The comparison itself, on both sides of the boundary.
+  assert(atOrBelow("2026.12.24.2", LAST_PUBLISHED));
+  assert(atOrBelow("2026.12.27.2", LAST_PUBLISHED));
+  assert(!atOrBelow("2026.12.27.3", LAST_PUBLISHED));
+  assert(!atOrBelow("2026.12.27.10", LAST_PUBLISHED));
   const root = new URL("../../", import.meta.url);
-  const manifest = parse(
-    await Deno.readTextFile(new URL("manifest.yaml", root)),
-  ) as { version: string };
+  let checked = 0;
   for await (const entry of Deno.readDir(new URL("docs/adr/", root))) {
     if (!entry.name.endsWith(".md")) continue;
     const text = (await Deno.readTextFile(
       new URL(`docs/adr/${entry.name}`, root),
     )).replace(/\s+/g, " ");
-    // 2026.12.27.2 is published; older lines' publish history isn't pinned.
-    const m =
-      /Built in agent-exchange (2026\.12\.27\.[0-9]+), not yet published/
-        .exec(text);
-    if (m) assertEquals(m[1], manifest.version, entry.name);
+    for (
+      const m of text.matchAll(
+        /Built in agent-exchange ([0-9.]+[0-9]), not yet published/g,
+      )
+    ) {
+      checked++;
+      assert(
+        !atOrBelow(m[1], LAST_PUBLISHED),
+        `${entry.name} says ${m[1]} is not yet published`,
+      );
+    }
   }
+  // ADR-0011 (this version) is still unpublished, so the pattern is live.
+  assert(checked >= 1);
 });
 
 Deno.test("AX777-2: only a start that runs out of time names the limit", async () => {
