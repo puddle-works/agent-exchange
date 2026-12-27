@@ -11,20 +11,22 @@
       "tests": [
         "S-AC2: a start never confirmed is ended and removed after the configured limit, and the answer names it",
         "S-AC2: handAndStartLead waits the same configured limit",
-        "AX777-2: only a start that runs out of time names the limit"
+        "AX777-2: only a start that runs out of time names the limit",
+        "Y772: a run stopped at its bound is reported as -1 and says so; a program's own exit 143 is not"
       ]
     },
     {
       "id": "AC3",
       "tests": [
-        "S-AC3: startTimeoutMs below 10 s or above 600 s is refused when the settings are checked"
+        "S-AC3: startTimeoutMs below 10 s or above 600 s is refused when the settings are checked",
+        "Y772: the README and ADRs say a bad startTimeoutMs is refused at create, validate and run, not by the edit"
       ]
     },
     {
       "id": "AC4",
       "tests": [
         "S-AC1/S-AC4: a start Herdr confirms after 12 s gets its tab and record under the default 60 s",
-        "a desk on a published version upgrades to 2026.12.27.5 with its settings unchanged"
+        "a desk on a published version upgrades to 2026.12.27.6 with its settings unchanged"
       ]
     },
     {
@@ -37,7 +39,8 @@
     {
       "id": "AC6",
       "tests": [
-        "AX777-1: the README and ADR-0011 say to wait out a pending start before saying the phrase again"
+        "AX777-1: the README and ADR-0011 say to wait out a pending start before saying the phrase again",
+        "Y772: the README and ADRs say a bad startTimeoutMs is refused at create, validate and run, not by the edit"
       ],
       "manual": {
         "check": "README.md: startTimeoutMs in Settings, and \"How long a start may take\" with a worked example; docs/adr/0011-a-lead-start-may-take-60-seconds.md records T777-1, T777-2 and Y690 (a)."

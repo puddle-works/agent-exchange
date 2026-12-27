@@ -601,20 +601,29 @@ leaves `items` empty. `reviewRound` writes `round` (see
   ended ten such starts in late December. So the limit is now the
   `startTimeoutMs` setting, 60 s when it isn't set, and you can set anything
   from 10 s to 10 minutes. A start Herdr confirms in time gets its tab and lead
-  record as before. A start it doesn't confirm in time is ended and removed, and
-  the answer names the limit, such as "hc couldn't start a lead on request-42-v1
-  within 60 s (startTimeoutMs): …". The start-lead phrase's run is limited to 2
-  minutes (its workflow's `maxWallClock`), and its other steps take time too, so
-  a start limit above about 100 s is for direct `startLead` and
-  `handAndStartLead` calls, not the phrase. To give starts 90 s:
+  record as before. A start it doesn't confirm in time is stopped, ended and
+  removed, and the answer names the limit, such as "hc couldn't start a lead on
+  request-42-v1 within 60 s (startTimeoutMs): hc: stopped at its 60 s limit
+  (exit 143)". Deno reports a stopped `hc` as exit 143, and the package reads
+  any run its own limit stopped as out of time, however the program ended. The
+  start-lead phrase's run is limited to 2 minutes (its workflow's
+  `maxWallClock`), and its other steps take time too, so a start limit above
+  about 100 s is for direct `startLead` and `handAndStartLead` calls, not the
+  phrase. To give starts 90 s:
 
   ```bash
   swamp behavior edit agent-exchange-model
   # under globalArguments, add:  startTimeoutMs: 90000
   ```
 
-  A value below 10000 or above 600000 is refused when the instance is created or
-  edited. **A slow start can outlast the phrase.** puddlerouter waits 15 s for a
+  A value below 10000 or above 600000 is refused when the instance is created.
+  `swamp behavior edit` stores the value without checking it, because swamp's
+  edit doesn't run the package's checks, so check an edit with
+  `swamp behavior validate agent-exchange-model`: it refuses such a value, and
+  so does every phrase and method run until the value is fixed, so a bad edit
+  never takes effect
+  ([ADR-0016](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0016-a-run-stopped-at-its-bound-is-a-timeout.md)).
+  **A slow start can outlast the phrase.** puddlerouter waits 15 s for a
   phrase's answer, so with a start that takes longer, it may stop waiting and
   show no answer. If the router leaves the run going, the lead still starts and
   gets its record and tab. **Don't say the phrase again straight away:** while

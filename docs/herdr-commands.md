@@ -6,7 +6,11 @@ the answer. Use this page to check, read-only, that the installed `hc`
 or exit code that changed here breaks the method that reads it.
 
 Each command is run without a shell, arguments passed as given, and is stopped
-at the bound shown. Words in `<angle brackets>` are filled in by the method.
+at the bound shown. A command stopped there, which Deno reports as exit 143, is
+read as exit -1, the same as one that couldn't start; it exits 0 only if the
+command still answered
+([ADR-0016](adr/0016-a-run-stopped-at-its-bound-is-a-timeout.md)). Words in
+`<angle brackets>` are filled in by the method.
 
 ## hc
 

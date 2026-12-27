@@ -377,13 +377,19 @@ export interface Deps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-async function exec(
+/**
+ * Runs `program` with `args` (never through a shell) within `timeoutMs`. A run
+ * the bound stops, or one that can't start, comes back as code -1, with the
+ * reason in stderr; exported so tests can run stand-in programs through it.
+ */
+export async function exec(
   program: string,
   args: string[],
   timeoutMs: number,
   env?: Record<string, string>,
 ): Promise<Ran> {
   const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
+  const bound = AbortSignal.timeout(timeoutMs);
   try {
     // swamp-quality-ignore deno-command: the exchange is a Git repo, Capture is read through the swamp CLI, agents are started with hc and given a tab with herdr-app; arguments are passed as an array, never through a shell
     const out = await new Deno.Command(program, {
@@ -391,9 +397,23 @@ async function exec(
       stdin: "null",
       stdout: "piped",
       stderr: "piped",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: bound,
       env,
     }).output();
+    // Deno stops a run at its bound with SIGTERM and reports exit 143 (or
+    // what a program that catches the signal exits with). Report it as -1,
+    // like a run that couldn't start, naming the limit (Y772 a, ADR-0016).
+    // A run that still exits 0 is taken as it is.
+    if (bound.aborted && out.code !== 0) {
+      const said = decode(out.stderr).trim();
+      return {
+        code: -1,
+        stdout: decode(out.stdout),
+        stderr: `${program}: stopped at its ${
+          timeoutMs / 1000
+        } s limit (exit ${out.code})${said ? `: ${said}` : ""}`,
+      };
+    }
     return {
       code: out.code,
       stdout: decode(out.stdout),
@@ -2956,9 +2976,9 @@ async function leadOn(
       ? "it did not answer in JSON"
       : (ran.stderr || ran.stdout).trim().slice(0, 300) ||
         `exit ${ran.code}`;
-    // A start cut by its bound (or hc not starting at all, which exec also
-    // reports as -1) names the limit; raising it can't help a start hc
-    // refused at once.
+    // A start stopped at its bound, which exec reports as -1 whatever hc
+    // exits with (Y772 a), or hc not starting at all, names the limit;
+    // raising it can't help a start hc refused at once.
     const within = ran.code === -1
       ? ` within ${startLimit / 1000} s (startTimeoutMs)`
       : "";
@@ -3418,7 +3438,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.27.5",
+  version: "2026.12.27.6",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -3509,6 +3529,12 @@ export const model = {
       toVersion: "2026.12.27.5",
       description:
         "invokeAndParse's hc wait checks in every 30 s (it was 60 s), so a blocked agent is reported within 44 s at worst. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.27.6",
+      description:
+        "A run stopped at its time limit (exit 143) is reported as out of time, so a lead start that runs out names startTimeoutMs. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

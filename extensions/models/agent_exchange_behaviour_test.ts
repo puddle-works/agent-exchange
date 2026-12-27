@@ -23,6 +23,7 @@ import {
   decision,
   type Deps,
   type Exec,
+  exec,
   giveTab,
   type GlobalArgs,
   GlobalArgsSchema,
@@ -3586,7 +3587,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.27.5");
+  assertEquals(model.version, "2026.12.27.6");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -3618,7 +3619,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.27.5 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.27.6 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -3643,9 +3644,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.27.5 with its setti
     "2026.12.27.2",
     "2026.12.27.3",
     "2026.12.27.4",
+    "2026.12.27.5",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.27.5");
+  assertEquals(model.version, "2026.12.27.6");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -4738,6 +4740,9 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
   // 2026.12.27.5 shortens invokeAndParse's check-in, not settings.
   assertEquals(upgrades[14].toVersion, "2026.12.27.5");
   assertEquals(upgrades[14].upgradeAttributes({ ...old }), old);
+  // 2026.12.27.6 reads a run stopped at its bound as out of time, not settings.
+  assertEquals(upgrades[15].toVersion, "2026.12.27.6");
+  assertEquals(upgrades[15].upgradeAttributes({ ...old }), old);
 });
 
 // ------------------------------------- #233: terminals, their tabs, a recipe
@@ -5816,6 +5821,44 @@ const slowRun = (confirmMs: number) => (timeoutMs?: number) =>
     })
     : { code: -1, stdout: "", stderr: "hc: Signal timed out." };
 
+/**
+ * A stand-in hc that runs until it is stopped: it dies from the stop signal,
+ * or catches it and exits 143 itself. Deno reports both as exit 143, as the
+ * acceptance run's two stand-ins found (Y772 a).
+ */
+async function stoppedHcBin(
+  form: "dies" | "catches" | "answers",
+): Promise<string> {
+  const path = `${await Deno.makeTempDir()}/hc`;
+  // "answers" catches the stop and still prints an answer and exits 0.
+  const onStop = form === "answers"
+    ? "kill $p; echo late; exit 0"
+    : "kill $p; echo stopping >&2; exit 143";
+  await Deno.writeTextFile(
+    path,
+    form === "dies"
+      ? "#!/bin/sh\nexec sleep 30\n"
+      : `#!/bin/sh\nsleep 30 >/dev/null 2>&1 &\np=$!\ntrap '${onStop}' TERM\nwait $p\n`,
+  );
+  await Deno.chmod(path, 0o755);
+  return path;
+}
+
+/** How soon a stand-in hc run is stopped, whatever bound startLead asks for. */
+const STOP_MS = 300;
+
+/** leadHc whose hc run is the real program `bin`, stopped after STOP_MS. */
+function stoppedLeadHc(bin: string) {
+  const inner = leadHc();
+  const hc: Exec = (args, timeoutMs) =>
+    args[0] === "run"
+      ? (inner.calls.push(args),
+        inner.timeouts.push(timeoutMs),
+        exec(bin, args, STOP_MS))
+      : inner.hc(args, timeoutMs);
+  return { ...inner, hc };
+}
+
 /** leadHc whose hc run answers by the bound it is given. */
 function timedLeadHc(answer: (timeoutMs?: number) => Out) {
   const inner = leadHc();
@@ -5851,15 +5894,17 @@ Deno.test("S-AC1/S-AC4: a start Herdr confirms after 12 s gets its tab and recor
 });
 
 Deno.test("S-AC2: a start never confirmed is ended and removed after the configured limit, and the answer names it", async () => {
-  for (const [limit, says] of [[15_000, "15 s"], [600_000, "600 s"]] as const) {
+  for (
+    const [limit, says, form] of [
+      [15_000, "15 s", "dies"],
+      [600_000, "600 s", "catches"],
+    ] as const
+  ) {
     const dir = await exchange();
     await leadHandoff(dir, 42, 1, "claimed");
     const before = await head(dir);
-    const hc = timedLeadHc(() => ({
-      code: -1,
-      stdout: "",
-      stderr: "hc: Signal timed out.",
-    }));
+    // A real hc run, stopped at its bound: Deno reports it as exit 143.
+    const hc = stoppedLeadHc(await stoppedHcBin(form));
     const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
     const answer = await startLead(
       { number: 42 },
@@ -5890,6 +5935,54 @@ Deno.test("S-AC2: handAndStartLead waits the same configured limit", async () =>
   );
   assertEquals(hc.timeouts[hc.calls.findIndex((c) => c[0] === "run")], 25_000);
   assertStringIncludes(answer.text, "Started a factory lead");
+  // A start never confirmed is stopped and named the same way.
+  for (const form of ["dies", "catches"] as const) {
+    const dir2 = await exchange();
+    const stopped = stoppedLeadHc(await stoppedHcBin(form));
+    const two = oneDeps(dir2, {
+      hc: stopped as ReturnType<typeof leadHc>,
+    });
+    const refused = await handAndStartLead(
+      { number: 42 },
+      { ...leadSettings(dir2), startTimeoutMs: 25_000 },
+      two.deps,
+    );
+    assertStringIncludes(refused.text, "within 25 s (startTimeoutMs)", form);
+    assertStringIncludes(refused.text, "Nothing was started", form);
+  }
+});
+
+Deno.test("Y772: a run stopped at its bound is reported as -1 and says so; a program's own exit 143 is not", async () => {
+  for (const form of ["dies", "catches"] as const) {
+    const bin = await stoppedHcBin(form);
+    // The stand-in itself ends with 143 when it is stopped.
+    const raw = await new Deno.Command(bin, {
+      stdin: "null",
+      stdout: "null",
+      stderr: "null",
+      signal: AbortSignal.timeout(STOP_MS),
+    }).output();
+    assertEquals(raw.code, 143, form);
+    const ran = await exec(bin, [], STOP_MS);
+    assertEquals(ran.code, -1, form);
+    assertStringIncludes(ran.stderr, "stopped at its 0.3 s limit", form);
+    assertStringIncludes(ran.stderr, "exit 143", form);
+    // What the program said on the way out is kept after the limit.
+    assertEquals(ran.stderr.endsWith(": stopping"), form === "catches", form);
+  }
+  // A stopped run that still answers and exits 0 is taken as it is.
+  const late = await exec(await stoppedHcBin("answers"), [], STOP_MS);
+  assertEquals(late, { code: 0, stdout: "late\n", stderr: "" });
+  // A program that exits 143, or 0, before its bound keeps its own code.
+  const dir = await Deno.makeTempDir();
+  for (const [code, body] of [[143, "exit 143"], [0, "echo hi"]] as const) {
+    const bin = `${dir}/exit-${code}`;
+    await Deno.writeTextFile(bin, `#!/bin/sh\n${body}\n`);
+    await Deno.chmod(bin, 0o755);
+    const ran = await exec(bin, [], 10_000);
+    assertEquals(ran.code, code);
+    assert(!ran.stderr.includes("stopped"), ran.stderr);
+  }
 });
 
 Deno.test("S-AC3: startTimeoutMs below 10 s or above 600 s is refused when the settings are checked", () => {
@@ -6055,8 +6148,14 @@ Deno.test("AX777V2-1: no ADR says it is not yet published for a version at or be
 Deno.test("AX777-2: only a start that runs out of time names the limit", async () => {
   for (
     const [run, named] of [
-      [{ code: -1, stdout: "", stderr: "hc: Signal timed out." }, true],
+      [{
+        code: -1,
+        stdout: "",
+        stderr: "hc: stopped at its 60 s limit (exit 143)",
+      }, true],
       [{ code: 1, stdout: "", stderr: "server busy" }, false],
+      // hc's own exit 143, not a stop by the bound, names no limit.
+      [{ code: 143, stdout: "", stderr: "terminated" }, false],
       [{ code: 0, stdout: "not json", stderr: "" }, false],
     ] as Array<[Out, boolean]>
   ) {
@@ -6076,6 +6175,37 @@ Deno.test("AX777-2: only a start that runs out of time names the limit", async (
       run.stderr || run.stdout,
     );
   }
+});
+
+Deno.test("Y772: the README and ADRs say a bad startTimeoutMs is refused at create, validate and run, not by the edit", async () => {
+  const read = async (path: string) =>
+    (await Deno.readTextFile(new URL(`../../${path}`, import.meta.url)))
+      .replace(/\s+/g, " ");
+  const readme = await read("README.md");
+  const adr11 = await read("docs/adr/0011-a-lead-start-may-take-60-seconds.md");
+  const adr16 = await read(
+    "docs/adr/0016-a-run-stopped-at-its-bound-is-a-timeout.md",
+  );
+  for (const [name, text] of [["README", readme], ["ADR-0011", adr11]]) {
+    assert(!text.includes("created or edited"), name);
+    assertStringIncludes(text, "swamp behavior validate", name);
+    assertStringIncludes(text, "ADR-0016", name);
+  }
+  assertStringIncludes(
+    readme,
+    "`swamp behavior edit` stores the value without checking it",
+  );
+  for (
+    const s of [
+      "## Status",
+      "## Context",
+      "## Decision",
+      "## Consequences",
+      "exit 143",
+      "Y772",
+      "swamp behavior validate",
+    ]
+  ) assertStringIncludes(adr16, s);
 });
 
 Deno.test("AX777-1: the README and ADR-0011 say to wait out a pending start before saying the phrase again", async () => {

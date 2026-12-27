@@ -21,10 +21,14 @@ call Y690 (a) on puddlerouter's 15 s, which the owner can reverse.
 - T777-1 (a): the limit is a setting on the instance, `startTimeoutMs`, in
   milliseconds. Unset, it is 60000 (60 s), so instances made before this version
   get 60 s with no edit. Values from 10000 to 600000 are accepted; anything else
-  is refused when the instance is created or edited.
+  is refused when the instance is created. `swamp behavior edit` stores such a
+  value unchecked; `swamp behavior validate` and every method run refuse it
+  until it is fixed (ADR-0016, Y772 a).
 - Both `startLead` and `handAndStartLead` use it for their `hc run`. A start
   confirmed in time gets its tab and lead record as before. One that isn't is
-  ended and removed as before, and the answer names the limit used.
+  ended and removed as before, and the answer names the limit used. Until
+  2026.12.27.6 it didn't: Deno reports a stopped run as exit 143, which the
+  answer didn't count as the limit (ADR-0016).
 - Y690 (a): puddlerouter's 15 s is left as it is. A start that takes longer than
   the phrase's 15 s may leave the router with no answer to show. If the router
   leaves the run going, the lead still starts and is recorded. Saying the phrase
