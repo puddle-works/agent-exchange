@@ -5,7 +5,10 @@
       "tests": [
         "AC1/AC3: each lead and helper terminal is reported live or not, with its record and its tab",
         "AC1: an hc ls that fails is reported, and nothing is changed",
-        "AC1/AC4: terminals and giveTab write a result their schema accepts"
+        "AC1/AC4: terminals and giveTab write a result their schema accepts",
+        "AX-3/AX-4: one failing hc get makes terminals report nothing, on one line",
+        "AX-4: a terminal is reported once: lead before helper, its label before a record, its first tab",
+        "AX-4: the terminals method writes its terminals field into the result"
       ]
     },
     {
@@ -19,7 +22,8 @@
       "id": "AC3",
       "tests": [
         "AC1/AC3: each lead and helper terminal is reported live or not, with its record and its tab",
-        "AC3: with the Herdr window closed every terminal has no tab, and says why"
+        "AC3: with the Herdr window closed every terminal has no tab, and says why",
+        "AX-4: a terminal is reported once: lead before helper, its label before a record, its first tab"
       ]
     },
     {
@@ -29,7 +33,9 @@
         "AC4: a terminal that isn't live, or is already shown, is left as it is",
         "AC4: a keep the read-back doesn't show is not reported as a tab",
         "AC4: giveTab takes only a terminal address",
-        "AC1/AC4: terminals and giveTab write a result their schema accepts"
+        "AC1/AC4: terminals and giveTab write a result their schema accepts",
+        "AX-1: giveTab given a terminal's name looks up and keeps the address hc answers with",
+        "AX-2/AX-3: giveTab refuses, on one line, when hc get fails or isn't JSON; nothing is kept"
       ]
     },
     {

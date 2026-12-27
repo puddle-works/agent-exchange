@@ -548,16 +548,20 @@ leaves `items` empty.
   each and the `hc get` calls, run together, 3 s, so it stays inside
   puddlerouter's 15 s. If `hc ls` or `hc get` fails, the answer says so and
   reports nothing.
-- `giveTab(terminal)`: only when you ask. If terminal `<terminal>` is live and
-  no tab of the Herdr window shows it, it runs
-  `herdr-app do terminal.keep --terminal <terminal> --place tab` and reads the
+- `giveTab(terminal)`: only when you ask. `<terminal>` is a terminal's address,
+  such as `t9`, or its name, such as `factory-lead-42-k3x9q2`; `hc get` gives
+  its address, and the window check and the keep use that address (the answer
+  names both, such as "factory-lead-42-k3x9q2 (t9)"). If the terminal is live
+  and no tab of the Herdr window shows it, it runs
+  `herdr-app do terminal.keep --terminal <address> --place tab` and reads the
   window back, as `startLead` does, and the answer names the tab the window now
   shows ("t9 now has its own tab in the Herdr window: …, as the window reads
   back."). A terminal that isn't live, or that a tab already shows, is left as
-  it is and the answer ends "Nothing changed." When the window can't be read it
-  keeps nothing. When the keep works but the window doesn't list the terminal,
-  the answer says it has no tab and gives `hc attach <terminal>`. It changes
-  nothing else.
+  it is, and so is one whose liveness `hc get` can't tell (it fails or doesn't
+  answer in JSON); each of these answers ends "Nothing changed." When the window
+  can't be read it keeps nothing. When the keep works but the window doesn't
+  list the terminal, the answer says it has no tab and gives
+  `hc attach <address>`. It changes nothing else.
 
   ```bash
   swamp behavior run agent-exchange-model terminals --repo-dir ~/dev/puddleworks-desk

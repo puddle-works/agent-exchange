@@ -1937,9 +1937,14 @@ const RECORD_LINE = /^terminal: (\S+)\s*$/;
 const RETRIES = 3;
 
 /** A reason startLead starts nothing: its text is the answer. */
-class Refused extends Error {}
+class Refused extends Error {
+  /** The reason alone, without "Nothing was started." */
+  constructor(readonly why: string) {
+    super(`${why} ${NOTHING_STARTED}`);
+  }
+}
 const refuse = (why: string): never => {
-  throw new Refused(`${why} ${NOTHING_STARTED}`);
+  throw new Refused(why);
 };
 
 /** The version Capture builds from now (its `latestAgreed`), or null. */
@@ -1975,13 +1980,28 @@ async function newestRequestHandoff(
 
 /** Whether a Herdr terminal holds a live agent, as `/lead` tests it. */
 async function isLive(deps: Deps, address: string): Promise<boolean> {
+  return (await liveAddress(deps, address)) !== null;
+}
+
+/**
+ * The address hc gives a terminal named or addressed `address`, when it
+ * holds a live agent as `/lead` tests it; null when it doesn't.
+ */
+async function liveAddress(
+  deps: Deps,
+  address: string,
+): Promise<string | null> {
   const out = await deps.hc(["get", address, "--json"], LOOK_MS);
-  if (out.code === 3 || out.stderr.includes('"not_found"')) return false;
+  if (out.code === 3 || out.stderr.includes('"not_found"')) return null;
   const why = (out.stderr || out.stdout).trim().slice(0, 300);
   if (out.code !== 0) {
     refuse(`Can't tell whether ${address} is live: hc get failed (${why}).`);
   }
-  let t: { state?: unknown; foreground?: { argv?: unknown } | null };
+  let t: {
+    address?: unknown;
+    state?: unknown;
+    foreground?: { argv?: unknown } | null;
+  };
   try {
     t = JSON.parse(out.stdout);
   } catch {
@@ -1989,13 +2009,16 @@ async function isLive(deps: Deps, address: string): Promise<boolean> {
       `Can't tell whether ${address} is live: hc get did not answer in JSON.`,
     );
   }
-  if (t.state !== "live" || t.foreground == null) return false;
+  if (t.state !== "live" || t.foreground == null) return null;
   const argv = t.foreground.argv;
   const first = Array.isArray(argv) && typeof argv[0] === "string"
     ? argv[0]
     : "";
   const program = (first.split("/").at(-1) ?? "").replace(/^-+/, "");
-  return !SHELLS.has(program);
+  if (SHELLS.has(program)) return null;
+  return typeof t.address === "string" && ADDRESS.test(t.address)
+    ? t.address
+    : address;
 }
 
 /** Terminals hc lists with this handoff's label. */
@@ -2773,7 +2796,13 @@ export async function terminals(
     return {
       items: [],
       text: `Couldn't report the lead and helper terminals: ${
-        e instanceof Error ? e.message : String(e)
+        oneLine(
+          e instanceof Refused
+            ? e.why
+            : e instanceof Error
+            ? e.message
+            : String(e),
+        )
       }`,
       terminals: [],
     };
@@ -2797,17 +2826,22 @@ export async function giveTab(
   settings: GlobalArgs,
   deps: Deps = behaviour.deps(settings),
 ): Promise<Answer> {
-  const address = GiveTabArgsSchema.parse(args).terminal;
+  const asked = GiveTabArgsSchema.parse(args).terminal;
   const say = (text: string): Answer => ({ items: [], text });
   const unchanged = "Nothing changed.";
+  // hc takes a name too; the window and the keep know only the address.
+  let live: string | null;
   try {
-    if (!(await isLive(deps, address))) {
-      return say(`${address} is not live, so it gets no tab. ${unchanged}`);
-    }
+    live = await liveAddress(deps, asked);
   } catch (e) {
-    if (e instanceof Refused) return say(e.message);
+    if (e instanceof Refused) return say(`${oneLine(e.why)} ${unchanged}`);
     throw e;
   }
+  if (live === null) {
+    return say(`${asked} is not live, so it gets no tab. ${unchanged}`);
+  }
+  const address: string = live;
+  const shown = address === asked ? asked : `${asked} (${address})`;
   let tab: string | undefined;
   try {
     tab = (await windowTabs(deps, AFTER_START_MS)).get(address);
@@ -2815,19 +2849,19 @@ export async function giveTab(
     return say(
       `The Herdr window couldn't be read (${
         oneLine(e instanceof Error ? e.message : String(e))
-      }), so ${address} gets no tab. ${unchanged}`,
+      }), so ${shown} gets no tab. ${unchanged}`,
     );
   }
   if (tab) {
     return say(
-      `${address} is already in the Herdr window, tab "${tab}". ${unchanged}`,
+      `${shown} is already in the Herdr window, tab "${tab}". ${unchanged}`,
     );
   }
   const place = await showInTab(deps, address, false);
   return say(
     place.tab
-      ? `${address} now has its own tab in the Herdr window: "${place.tab}", as the window reads back.`
-      : `${address} has no tab: ${
+      ? `${shown} now has its own tab in the Herdr window: "${place.tab}", as the window reads back.`
+      : `${shown} has no tab: ${
         oneLine(place.why ?? "")
       }. Attach to it: hc attach ${address}.`,
   );

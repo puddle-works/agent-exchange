@@ -4722,6 +4722,7 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
 function terminalsHc(
   byRole: Record<string, string[]>,
   running: Record<string, string[] | null>,
+  get: Record<string, Out> = {},
 ) {
   const calls: string[][] = [];
   const hc: Exec = (args) => {
@@ -4733,6 +4734,7 @@ function terminalsHc(
     }
     if (args[0] === "get") {
       const a = args[1];
+      if (a in get) return Promise.resolve(get[a]);
       return Promise.resolve(
         a in running ? terminalAt(a, running[a]) : NOT_FOUND,
       );
@@ -5068,4 +5070,152 @@ Deno.test("AC2: a blocked status ends the turn on the first wait, which is at mo
   assertEquals(waits.length, 1);
   assert(Number(waits[0][waits[0].indexOf("--timeout") + 1]) <= 60);
   assertEquals(calls.some((c) => c[0] === "send"), false);
+});
+
+// ------------------------------------- #233 review round (AX-1 to AX-4)
+
+/** hc get for a name: hc answers with the terminal's own address. */
+const byName = (address: string, argv: string[] | null) =>
+  ok({
+    address,
+    name: "lead-42",
+    state: "live",
+    foreground: argv ? { argv, cwd: "/b", name: argv[0], pid: 1 } : null,
+  });
+
+Deno.test("AX-1: giveTab given a terminal's name looks up and keeps the address hc answers with", async () => {
+  const dir = await exchange();
+  // Shown already: nothing is kept.
+  const shown = terminalsHc({}, {}, { "lead-42": byName("t9", CLAUDE) });
+  const herdr = fakeHerdr({ ls: [windowShowing("t9")] });
+  const answer = await giveTab(
+    { terminal: "lead-42" },
+    settings(dir),
+    deps(dir, { hc: shown.hc, herdrApp: herdr.herdrApp }),
+  );
+  assertEquals(herdr.calls.some((c) => c[0] === "do"), false);
+  assertEquals(
+    answer.text,
+    `lead-42 (t9) is already in the Herdr window, tab "${TAB}". Nothing changed.`,
+  );
+  // Not shown: the keep names the address, and the read-back finds it.
+  const bare = terminalsHc({}, {}, { "lead-42": byName("t9", CLAUDE) });
+  const kept = fakeHerdr({ ls: [windowShowing(), windowShowing("t9")] });
+  const given = await giveTab(
+    { terminal: "lead-42" },
+    settings(dir),
+    deps(dir, { hc: bare.hc, herdrApp: kept.herdrApp }),
+  );
+  assertEquals(kept.calls, [["ls"], KEEP("t9"), ["ls"]]);
+  assertEquals(
+    given.text,
+    `lead-42 (t9) now has its own tab in the Herdr window: "${TAB}", as the window reads back.`,
+  );
+});
+
+Deno.test("AX-2/AX-3: giveTab refuses, on one line, when hc get fails or isn't JSON; nothing is kept", async () => {
+  const dir = await exchange();
+  for (
+    const [out, says] of [
+      [
+        { code: 1, stdout: "", stderr: "hc: down\nline2" },
+        "hc get failed (hc: down line2)",
+      ],
+      [{ code: 0, stdout: "not json", stderr: "" }, "did not answer in JSON"],
+    ] as Array<[Out, string]>
+  ) {
+    const { hc } = terminalsHc({}, {}, { t9: out });
+    const herdr = fakeHerdr();
+    const answer = await giveTab(
+      { terminal: "t9" },
+      settings(dir),
+      deps(dir, { hc, herdrApp: herdr.herdrApp }),
+    );
+    assertEquals(herdr.calls, [], says);
+    assertStringIncludes(answer.text, says);
+    assertMatch(
+      answer.text,
+      /^Can't tell whether t9 is live: .* Nothing changed\.$/,
+    );
+    assertEquals(answer.text.includes("\n"), false, says);
+    assertEquals(answer.text.includes("Nothing was started"), false, says);
+  }
+});
+
+Deno.test("AX-3/AX-4: one failing hc get makes terminals report nothing, on one line", async () => {
+  const dir = await exchange();
+  const { hc } = terminalsHc({ lead: ["t9", "t7"] }, { t9: CLAUDE }, {
+    t7: { code: 1, stdout: "", stderr: "hc: busy\nline2" },
+  });
+  const answer = await terminals(
+    settings(dir),
+    deps(dir, { hc, herdrApp: fakeHerdr().herdrApp }),
+  );
+  assertEquals(
+    answer.text,
+    "Couldn't report the lead and helper terminals: Can't tell whether t7 is live: hc get failed (hc: busy line2).",
+  );
+  assertEquals(answer.terminals, []);
+});
+
+Deno.test("AX-4: a terminal is reported once: lead before helper, its label before a record, its first tab", async () => {
+  const dir = await exchange();
+  // t5 is a labelled helper a record names; t9 is labelled lead and helper.
+  await handWritten(dir, RECORD(42, 1), "terminal: t5\nx\n");
+  await handWritten(dir, RECORD(43, 1), "terminal: t9\nx\n");
+  await handWritten(dir, RECORD(44, 1), "terminal: t9\nx\n");
+  // A record line that isn't an address is not a terminal.
+  await handWritten(dir, RECORD(45, 1), "terminal: -rf\nx\n");
+  const { hc, calls } = terminalsHc(
+    { lead: ["t9"], helper: ["t9", "t5"] },
+    { t9: CLAUDE, t5: CLAUDE },
+  );
+  const window = ok({
+    spaces: [{
+      name: "Puddleworks",
+      tabs: [
+        { name: "first", terminals: [{ terminal: "t9" }] },
+        { name: "second", terminals: [{ terminal: "t9" }, { terminal: "t5" }] },
+      ],
+    }],
+  });
+  const answer = await terminals(
+    settings(dir),
+    deps(dir, { hc, herdrApp: fakeHerdr({ ls: [window] }).herdrApp }),
+  );
+  assertEquals(
+    answer.terminals!.map((t) => [t.address, t.role, t.tab, t.requests]),
+    [
+      ["t9", "lead", "Puddleworks / first", [43, 44]],
+      ["t5", "helper", "Puddleworks / second", [42]],
+    ],
+  );
+  assertEquals(answer.terminals![0].records, [RECORD(43, 1), RECORD(44, 1)]);
+  assertEquals(calls.some((c) => c[0] === "get" && c[1] === "-rf"), false);
+  assertEquals(answer.text.split("\n").length, 2);
+});
+
+Deno.test("AX-4: the terminals method writes its terminals field into the result", async () => {
+  const dir = await exchange();
+  await twoRecords(dir);
+  const { hc } = terminalsHc({ lead: ["t9"] }, { t9: CLAUDE });
+  using _ = stub(
+    behaviour,
+    "deps",
+    () => deps(dir, { hc, herdrApp: fakeHerdr().herdrApp }),
+  );
+  let written: Record<string, unknown> = {};
+  await model.methods.terminals.execute({}, {
+    globalArgs: settings(dir),
+    writeResource: (_s: string, n: string, d: Record<string, unknown>) => {
+      written = d;
+      return Promise.resolve({ name: n });
+    },
+  });
+  const direct = await terminals(
+    settings(dir),
+    deps(dir, { hc, herdrApp: fakeHerdr().herdrApp }),
+  );
+  assertEquals(written.terminals, direct.terminals);
+  assertEquals((written.terminals as unknown[]).length, 2);
 });
