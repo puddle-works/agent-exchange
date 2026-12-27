@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.27.3",
+  "reviewedAt": "2026-12-27T14:01:59Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. Request #777 (547c22b..06a1cea) adds one setting, startTimeoutMs, a number of milliseconds and no secret: GlobalArgsSchema (agent_exchange.ts:75-78) and agent-exchange.app-definition.json:53-55 with sensitive false. No new free text is kept, and the data markers from 2026.12.27.2 are unchanged: recordText (agent_exchange.ts:134-136), open's body (:105-107), cancel's reason (:115-117); queue.ts is not in the diff. The lead's hc run passes only the template, task and labels it did before (:2638-2653). git-history-secrets read 103 commits at 06a1cea with 0 findings, and privgate-publish passed. The added lines of the diff contain no email address or home path. Not run end to end, because swamp needs sign-in."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. agent_exchange.ts still has no context.logger call; every outcome is the result text written by writeResult (agent_exchange.ts:3112-3127). The one changed message is leadOn's start failure (:2672-2678): only a run reported as code -1 (cut by its bound, or hc not starting at all, as the comment at :2672-2674 says) names the limit, as 'hc couldn't start a lead on request-42-v1 within 60 s (startTimeoutMs): ...'; an immediate exit or non-JSON answer keeps the old wording. Test 'AX777-2: only a start that runs out of time names the limit' (behaviour_test:5903) checks all three shapes, and S-AC2 (:5720) checks 15 s and 600 s."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. A start that is not confirmed within startLimit (agent_exchange.ts:2632, passed to hc run at :2653) is ended by name and then by a label sweep (:2662-2667, endTerminal :2246-2249 at 3 s each) before the refusal; startLead (:2519-2524) and handAndStartLead (:2768-2779) turn the refusal into an answer and do not throw, so a timeout does not cause a workflow rerun. Carried low AX777-6: leadOn uses settings.startTimeoutMs without checking it again, so a hand-edited instance value would reach the hc run bound unchecked if swamp does not re-parse globalArguments at run time; whether swamp does was not verified (signed out)."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. Six review rounds read this change: beb7320, fcd6883 and 1221f29 on the earlier base, then 4cf274f (full rebase review onto 547c22b, PASS), 7d29123 (PASS) and 06a1cea (PASS). The suite at 06a1cea gave ok, 219 passed, 0 failed (177 behaviour + 7 + 11 + 23 queue + 1 workflow tests, which matches the Deno.test count). New tests: S-AC1/S-AC4 (behaviour_test:5698), S-AC2 (:5720, :5749), S-AC3 (:5762), AX777V2-2 (:5786), AX777V2-1 (:5824), AX777-2 (:5903), AX777-1 (:5929), and the upgrades[12] check (:4725-4731). Mutants: 8 of the worker's 8 were caught on the lows head, 25/25 on 7d29123 and 30/30 on 4cf274f. Carried lows: AX777V4B-1, three surviving mutants on 06a1cea, because the alternatives 'not published yet' and 'unpublished' and the /i flag in the ADR-status check (:5847) have no sample line (:5864-5887); AX777V4B-2, that check works per sentence (:5845), so 'Built in X. Not yet published.' is missed; AX777V4B-3, the comment at :5827-5828 says forgetting to raise LAST_PUBLISHED makes the test fail, when it actually fails open; AX777-4, S-AC2 (:5735-5740) does not assert the 3 s bound on the timeout path's kill and rm, and no test exercises realDeps' hc wiring (:527-539). fmt lists 9 unformatted files, all unpackaged, the same set as 7d29123; lint is at its 1-problem baseline."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. A repeated start refuses only when the lead record's terminal or a terminal labelled handoff=<name> is live (agent_exchange.ts:2610-2629), and live means hc get reports state live with a foreground (liveAddress :2193-2215). With a 60 s default start, a repeat while the first hc run is still pending can start a second lead. The docs say so and give the remedy: README.md:580-583 and :607-611 and ADR-0011:31-35, :45-49 say to wait until the start's limit has passed or ask 'are the leads alive'. ADR-0011 leaves refusing a still-starting labelled lead to a later version. commitLeadRecord retries a busy commit, 1 s apart (:2321-2342), and a lead whose record can't be committed is ended (:2697-2702). Carried low AX777R2-2: 'until the start's limit has passed' (README.md:609-610) counts from hc run, not from the phrase, so it is a few seconds short."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. The only contract change is the optional setting startTimeoutMs, 10000 to 600000 ms, 60000 when unset (agent_exchange.ts:75-78, START_TIMEOUT_MS :367). The schema description, app-definition.json:54, the README settings row (README.md:353) and ADR-0011 agree. It bounds only leadOn's hc run (:2653); hc ls and hc get keep LOOK_MS 3 s (:2197, :2232), kill and rm 3 s (:2247-2248), and invokeAndParse is unchanged. The removed Deps.limits.startMs has no remaining user. No method argument and no workflow changed, and tool-chk contracts reported 10 workflows OK. The start-lead recipe keeps maxWallClock 2m and maxReruns 3 (workflow-agent-exchange-recipe-start-lead.yaml:12-13); README.md:593-596 and ADR-0011:50-53 say that a start limit above about 100 s is for direct calls, and the README example is 90 s (:600), which test AX777V2-2 (behaviour_test:5786) holds against the workflow."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. Every external call stays bounded. The lead's hc run is now bounded by startLimit (agent_exchange.ts:2632, :2653), at most 600 s by the schema (:75). realDeps passes that bound through hcTimeoutMs (:382-394, :532-533); a call given no bound gets HC_TIMEOUT_MS 30 s or a wait's own limit. Swamp reads keep 8 s and git 10 s (:359-360). A start that runs out of time leaves no terminal behind: it is killed and removed by name and then by label (:2662-2667). No handle, timer or terminal is left open."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. The packaged files that changed are README.md, agent-exchange.app-definition.json, agent_exchange.ts and manifest.yaml (manifest.yaml additionalFiles and models). docs/adr, CLAUDE.md and the spec copy are not packaged. privgate-publish, hidden-text and text gates PASS. hidden-text-check is clean with an EQUAL file set (78 files read, 0 findings). prose-term-lint gives 6 findings, the known base set, all in unpackaged CLAUDE.md:120-123 and optional/launcher/README.md:3-5. release-fingerprint at 06a1cea gave contentHash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5, version 2026.12.27.3, clean, public, and the signed-in dry run gave the same hash with only the missing-review warning. ADR-0011:5 says 'not yet published', which is true at this head; it needs a status-only commit after publish."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. startTimeoutMs is z.coerce.number().int().min(10_000).max(600_000).optional() (agent_exchange.ts:75). S-AC3 (behaviour_test:5762-5784) accepts 10000, 60000, 600000 and unset, refuses 9999, 0, -1, 600001, 10000.5 and 'abc', and accepts the text '120000'. Carried low AX777-3: z.coerce accepts more than numeric text, such as ' 60000 ', '0x2710' and [60000], while wallTimeoutMs stays plain z.number() (:169); each accepted value still lands inside 10 s to 600 s. The other schemas are unchanged from 2026.12.27.2, including the data-marked fields (:105-107, :115-117, :134-136)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. No resource spec changed in #777. Both agent_exchange.ts specs keep lifetime 'infinite' and garbageCollection 20 (agent_exchange.ts:3218-3219, :3225-3226), and queue.ts keeps the same (queue.ts:568-569, :575-576). Lead records are files committed to the exchange, not swamp data."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. #777 adds no method and removes none: the diff of agent_exchange.ts changes only the settings schema, the start bound, the failure message, the version and one upgrade entry. The method set is the one reviewed for 2026.12.27.2: question, decision and receipt are create-only by design (ADR-0010), terminals reads, giveTab is the one terminal write, and the queue's open, claim, heartbeat, close and list are unchanged (queue.ts is not in the diff)."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. leadOn's checks before hc run are unchanged: a live recorded lead (agent_exchange.ts:2610-2617) or a live labelled terminal (:2619-2629) refuses before anything is started, and a failed hc get refuses with 'Can't tell whether ... is live' (:2198-2201). note() still checks names, empty text, open or claimed state and that the answered question exists before writing (:1067-1093), and commitRecords refuses an existing path (:636-645). The range check on startTimeoutMs happens when swamp validates the settings (README.md:603-604). Carried low AX777-6: leadOn does not check the value again, and swamp's re-validation at run time was not verified."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. No writeResource change in #777. agent_exchange.ts writes the one 'result' instance (agent_exchange.ts:3125) and invokeAndParse's 'response' (:3374). queue.ts writes 'job-<id>' and 'result-<method>' (queue.ts:526, :537). The lead's terminal name factory-lead-<N>-<suffix> (:2633) is unchanged."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. #777 changes no read path. unanswered() still reads each committed decision with 'git show HEAD:<file>' and tests only its second line against ANSWERS, splitting on /\\r?\\n/ (agent_exchange.ts:1027, :1158-1173), as tests AX757-2 (behaviour_test:5506) and AX716-F1 (:5547) check. leadOn reads Capture once with the 8 s swamp bound (:359) and the exchange through git with the 10 s bound (:360)."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.3, head 06a1cea81069979086d207936d5684cb3a0f5b96, content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5. manifest.yaml:3 and model.version (agent_exchange.ts:3132) are 2026.12.27.3. The upgrades run to 2026.12.27.1, 2026.12.27.2 and 2026.12.27.3 (:3196, :3202, :3208), one entry each; the new entry returns the old settings unchanged, so an existing instance has no startTimeoutMs and gets 60 s (:2632). The test at behaviour_test:3620 and the upgrades[12] check (:4725-4731) assert this, including that the key stays absent. queue.ts stays 2026.12.24.2 (queue.ts:547) and needs no entry. The last published release is 2026.12.27.2 at 547c22b; this report binds content hash 800397eb322cf358e216055474400a7b1bab1678a85e97a5b832ce564847b9d5 at 06a1cea."
+    }
+  ]
+}
