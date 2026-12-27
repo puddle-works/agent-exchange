@@ -292,4 +292,10 @@ The recipe only reads; `giveTab` is the one write and no phrase calls it (see
 [ADR-0008](docs/adr/0008-terminal-liveness-is-not-queue-liveness.md) and
 [ADR-0009](docs/adr/0009-a-tab-only-when-asked.md)).
 
+The `question`, `decision` and `receipt` methods, and the unanswered questions
+`list` shows, are version 1 of request 43d81123-6499-4b3f-871f-5ae0c4f4591e
+(Factory issue #757), whose agreed spec is copied in
+[`spec/requests/43d81123-6499-4b3f-871f-5ae0c4f4591e/specification.v1.json`](spec/requests/43d81123-6499-4b3f-871f-5ae0c4f4591e/specification.v1.json)
+(see [ADR-0010](docs/adr/0010-questions-decisions-and-receipts.md)).
+
 File bugs and follow-ups as GitHub issues in this repo; don't run bd.

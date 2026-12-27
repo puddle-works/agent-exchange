@@ -121,6 +121,20 @@ export const CloseArgsSchema = z.object({
 });
 /** Arguments for `list`. */
 export const ListArgsSchema = z.object({ to });
+const recordText = z.string().describe(
+  "What the record says, as given: it is written as is, so put no credentials in it.",
+);
+/** Arguments for `question` and `receipt`. */
+export const NoteArgsSchema = z.object({ to, handoff, text: recordText });
+/** Arguments for `decision`. */
+export const DecisionArgsSchema = z.object({
+  to,
+  handoff,
+  question: z.number().int().min(1).optional().describe(
+    "The number of the question this decides, such as 2 for question-2.md. Leave it out for a decision that answers no question.",
+  ),
+  text: recordText,
+});
 /** Arguments for `startLead`. */
 export const StartLeadArgsSchema = z.object({
   number: z.number().int().min(1).describe(
@@ -163,8 +177,13 @@ export const ItemSchema = z.object({
   commit: z.string().optional(),
   /** startLead: the lead's Herdr terminal address. */
   terminal: z.string().optional(),
-  /** startLead: the lead record's path, relative to the exchange. */
+  /**
+   * startLead: the lead record's path; question, decision and receipt: the
+   * file they wrote. Relative to the exchange.
+   */
   record: z.string().optional(),
+  /** list: an open handoff's questions with no decision, when it has any. */
+  questions: z.array(z.string()).optional(),
 });
 /** One handoff in an answer. */
 export type Item = z.infer<typeof ItemSchema>;
@@ -981,6 +1000,141 @@ export async function close(
   };
 }
 
+// ----------------------------------- questions, decisions and receipts
+
+/** The records an agent leaves beside a handoff's syn.md (ADR-0010). */
+type NoteKind = "question" | "decision" | "receipt";
+const ANSWERS = /^answers: question-([1-9][0-9]*)\.md$/m;
+
+/** The numbers of the `kind` files in folder `abs`, written or committed. */
+async function numbersOf(abs: string, kind: NoteKind): Promise<number[]> {
+  const shape = new RegExp(`^${kind}-([1-9][0-9]*)\\.md$`);
+  const numbers: number[] = [];
+  for await (const entry of Deno.readDir(abs)) {
+    const m = shape.exec(entry.name);
+    if (m) numbers.push(Number(m[1]));
+  }
+  return numbers.sort((a, b) => a - b);
+}
+
+/**
+ * Write the next `<kind>-<n>.md` in an open or claimed handoff's folder and
+ * commit it by itself. `n` is one more than the highest of that kind in the
+ * folder, committed or not, so no file is ever written over.
+ */
+async function note(
+  settings: GlobalArgs,
+  deps: Deps,
+  args: { to: string; handoff: string; text: string },
+  kind: NoteKind,
+  answers?: number,
+): Promise<Answer> {
+  const recipient = checkName("to", args.to);
+  const name = checkName("handoff", args.handoff);
+  const sender = checkName("sender", settings.sender);
+  if (args.text.trim() === "") throw new Error(`The ${kind}'s text is empty`);
+  const { from, path } = await onlyHandoff(settings, recipient, name);
+  const abs = `${settings.exchangeDir}/${path}`;
+  const state = await stateOf(abs);
+  if (state !== "open" && state !== "claimed") {
+    throw new Error(
+      `The handoff ${path} is ${state}, so it takes no more records`,
+    );
+  }
+  if (
+    answers !== undefined &&
+    !(await numbersOf(abs, "question")).includes(answers)
+  ) {
+    throw new Error(
+      `${path} has no question-${answers}.md for this decision to answer`,
+    );
+  }
+  const n = ((await numbersOf(abs, kind)).at(-1) ?? 0) + 1;
+  const file = `${path}/${kind}-${n}.md`;
+  const text = [
+    `${kind} ${n} by ${sender}, ${deps.now().toISOString()}`,
+    ...(answers === undefined ? [] : [`answers: question-${answers}.md`]),
+    "",
+    args.text.endsWith("\n") ? args.text : `${args.text}\n`,
+  ].join("\n");
+  const commit = await commitRecords(
+    settings.exchangeDir,
+    deps,
+    [{ path: file, text }],
+    `${sender}: ${kind} ${n} on ${name} for ${recipient}`,
+  );
+  const did = kind === "question"
+    ? `Asked question ${n}`
+    : `Recorded ${kind} ${n}`;
+  return {
+    items: [{
+      to: recipient,
+      from,
+      name,
+      path,
+      state,
+      commit,
+      record: file,
+    }],
+    text: `${did} on ${path}${
+      answers === undefined ? "" : `, answering question-${answers}.md`
+    }: ${file} (exchange commit ${commit.slice(0, 7)}).`,
+  };
+}
+
+/** Ask a question on a handoff: commit its next question-<n>.md. */
+export function question(
+  args: z.infer<typeof NoteArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  return note(settings, deps, args, "question");
+}
+
+/** Record a decision on a handoff, answering a question if one is named. */
+export function decision(
+  args: z.infer<typeof DecisionArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  return note(settings, deps, args, "decision", args.question);
+}
+
+/** Record a receipt on a handoff: what was received or done. */
+export function receipt(
+  args: z.infer<typeof NoteArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  return note(settings, deps, args, "receipt");
+}
+
+/**
+ * The committed questions in handoff folder `path` that no committed
+ * decision names, in number order. `files` is HEAD's tree.
+ */
+async function unanswered(
+  deps: Deps,
+  files: Set<string>,
+  path: string,
+): Promise<string[]> {
+  const asked: number[] = [];
+  const decided = new Set<number>();
+  for (const file of files) {
+    if (!file.startsWith(`${path}/`)) continue;
+    const base = file.slice(path.length + 1);
+    const q = /^question-([1-9][0-9]*)\.md$/.exec(base);
+    if (q) asked.push(Number(q[1]));
+    if (/^decision-[1-9][0-9]*\.md$/.test(base)) {
+      const m = ANSWERS.exec(await git(deps, ["show", `HEAD:${file}`]));
+      if (m) decided.add(Number(m[1]));
+    }
+  }
+  return asked.sort((a, b) => a - b).filter((n) => !decided.has(n)).map((n) =>
+    `question-${n}.md`
+  );
+}
+
 // ------------------------------------------------------------------- list
 
 /** The open handoffs for `recipient`, newest first by the commit that added their syn.md. */
@@ -1030,12 +1184,14 @@ async function openHandoffs(
     ) {
       continue;
     }
+    const questions = await unanswered(deps, files, path);
     items.push({
       to: recipient,
       from: m[1],
       name: m[2],
       path,
       state: "open",
+      ...(questions.length ? { questions } : {}),
       rank: order.get(file) ?? Number.MAX_SAFE_INTEGER,
     });
   }
@@ -1052,7 +1208,11 @@ export async function list(
 ): Promise<Answer> {
   const recipient = checkName("to", args.to);
   const items = await openHandoffs(deps, recipient);
-  const lines = items.map((i) => `${i.path} (from ${i.from})`);
+  const lines = items.map((i) =>
+    `${i.path} (from ${i.from})${
+      i.questions ? `, unanswered: ${i.questions.join(", ")}` : ""
+    }`
+  );
   return {
     items,
     text: items.length
@@ -2877,6 +3037,9 @@ export const behaviour = {
   close,
   cancel,
   list,
+  question,
+  decision,
+  receipt,
   invokeAndParse,
   startLead,
   handAndStartLead,
@@ -2916,7 +3079,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.27.1",
+  version: "2026.12.27.2",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -2985,6 +3148,12 @@ export const model = {
         "Add terminals, which reports each lead and helper terminal as live or not with its lead record and tab, and giveTab, which gives one live terminal its own tab when asked. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
+    {
+      toVersion: "2026.12.27.2",
+      description:
+        "Add question, decision and receipt, which commit numbered records beside a handoff's syn.md, and list shows an open handoff's unanswered questions. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
   ],
   resources: {
     result: {
@@ -3048,10 +3217,46 @@ export const model = {
     },
     list: {
       description:
-        "List the open handoffs addressed to <to> (a syn.md and no syn-ack.md), newest first.",
+        "List the open handoffs addressed to <to> (a syn.md and no syn-ack.md), newest first, each with its committed questions that no committed decision answers.",
       arguments: ListArgsSchema,
       execute: (args: z.infer<typeof ListArgsSchema>, context: MethodContext) =>
         writeResult(context, args, behaviour.list(args, context.globalArgs)),
+    },
+    question: {
+      description:
+        "Ask a question on an open or claimed handoff addressed to <to>: write the next question-<n>.md in its folder, beside syn.md, and commit that file by itself. Refused if the handoff has no syn.md or is closed or cancelled.",
+      arguments: NoteArgsSchema,
+      execute: (args: z.infer<typeof NoteArgsSchema>, context: MethodContext) =>
+        writeResult(
+          context,
+          args,
+          behaviour.question(args, context.globalArgs),
+        ),
+    },
+    decision: {
+      description:
+        "Record a decision on an open or claimed handoff addressed to <to>: write the next decision-<n>.md in its folder, naming the question it answers when one is given, and commit that file by itself. Refused as question is, or when the named question doesn't exist.",
+      arguments: DecisionArgsSchema,
+      execute: (
+        args: z.infer<typeof DecisionArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(
+          context,
+          args,
+          behaviour.decision(args, context.globalArgs),
+        ),
+    },
+    receipt: {
+      description:
+        "Record a receipt on an open or claimed handoff addressed to <to>, saying what was received or done: write the next receipt-<n>.md in its folder and commit that file by itself. Refused as question is.",
+      arguments: NoteArgsSchema,
+      execute: (args: z.infer<typeof NoteArgsSchema>, context: MethodContext) =>
+        writeResult(
+          context,
+          args,
+          behaviour.receipt(args, context.globalArgs),
+        ),
     },
     startLead: {
       description:

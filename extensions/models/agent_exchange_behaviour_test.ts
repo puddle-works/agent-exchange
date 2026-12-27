@@ -20,6 +20,7 @@ import {
   cancel,
   claim,
   close,
+  decision,
   type Deps,
   type Exec,
   giveTab,
@@ -32,6 +33,8 @@ import {
   list,
   model,
   open,
+  question,
+  receipt,
   REFUSED,
   ResponseSchema,
   ResultSchema,
@@ -3582,7 +3585,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.27.1");
+  assertEquals(model.version, "2026.12.27.2");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -3614,7 +3617,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.27.1 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.27.2 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -3635,9 +3638,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.27.1 with its setti
     "2026.12.24.2",
     "2026.12.24.3",
     "2026.12.26.1",
+    "2026.12.27.1",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.27.1");
+  assertEquals(model.version, "2026.12.27.2");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -4714,6 +4718,9 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
   // 2026.12.27.1 adds terminals and giveTab, not settings.
   assertEquals(upgrades[10].toVersion, "2026.12.27.1");
   assertEquals(upgrades[10].upgradeAttributes({ ...old }), old);
+  // 2026.12.27.2 adds question, decision and receipt, not settings.
+  assertEquals(upgrades[11].toVersion, "2026.12.27.2");
+  assertEquals(upgrades[11].upgradeAttributes({ ...old }), old);
 });
 
 // ------------------------------------- #233: terminals, their tabs, a recipe
@@ -5221,4 +5228,311 @@ Deno.test("AX-4: the terminals method writes its terminals field into the result
   );
   assertEquals(written.terminals, direct.terminals);
   assertEquals((written.terminals as unknown[]).length, 2);
+});
+
+// ------------------------- #757: questions, decisions and receipts
+
+const H1 = "workspaces/factory/in/from-capture/h1";
+const filesIn = async (dir: string, rev = "HEAD") =>
+  (await sh(dir, "show", "--name-only", "--format=", rev)).trim().split("\n");
+
+Deno.test("Q-AC1: question, decision and receipt each commit one new file in the handoff's folder, and only it", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "Do it.\n" }, s, d);
+  const before = await head(dir);
+
+  const q = await question(
+    { to: "factory", handoff: "h1", text: "Which port?" },
+    s,
+    d,
+  );
+  assertEquals(await filesIn(dir), [`${H1}/question-1.md`]);
+  assertEquals(q.items[0].record, `${H1}/question-1.md`);
+  assertEquals(q.items[0].commit, await head(dir));
+  assertStringIncludes(
+    await Deno.readTextFile(`${dir}/${H1}/question-1.md`),
+    "Which port?",
+  );
+  assertEquals(
+    q.text,
+    `Asked question 1 on ${H1}: ${H1}/question-1.md (exchange commit ${
+      (await head(dir)).slice(0, 7)
+    }).`,
+  );
+
+  const dec = await decision(
+    { to: "factory", handoff: "h1", question: 1, text: "Port 3002." },
+    s,
+    d,
+  );
+  assertEquals(await filesIn(dir), [`${H1}/decision-1.md`]);
+  const decided = await Deno.readTextFile(`${dir}/${H1}/decision-1.md`);
+  assertStringIncludes(decided, "answers: question-1.md");
+  assertStringIncludes(decided, "Port 3002.");
+  assertStringIncludes(dec.text, "answering question-1.md");
+
+  const rec = await receipt(
+    { to: "factory", handoff: "h1", text: "Got the spec." },
+    s,
+    d,
+  );
+  assertEquals(await filesIn(dir), [`${H1}/receipt-1.md`]);
+  assertStringIncludes(rec.text, `${H1}/receipt-1.md`);
+
+  assertEquals(await porcelain(dir), "");
+  assertEquals(await count(dir), 5);
+  await sh(dir, "merge-base", "--is-ancestor", before, "HEAD");
+});
+
+Deno.test("Q-AC1: a claimed handoff takes records too, and a decision may answer no question", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await claim({ to: "factory", handoff: "h1" }, s, d);
+  await decision({ to: "factory", handoff: "h1", text: "Use Deno." }, s, d);
+  assertEquals(await filesIn(dir), [`${H1}/decision-1.md`]);
+  const text = await Deno.readTextFile(`${dir}/${H1}/decision-1.md`);
+  assertEquals(text.includes("answers:"), false);
+});
+
+Deno.test("Q-AC2: the next record gets the next number, and no existing file is overwritten", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "one" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "two" }, s, d);
+  assertEquals(await filesIn(dir), [`${H1}/question-2.md`]);
+  // Someone's question-3.md, written but not committed, is skipped, not overwritten.
+  await Deno.writeTextFile(`${dir}/${H1}/question-3.md`, "theirs\n");
+  await question({ to: "factory", handoff: "h1", text: "four" }, s, d);
+  assertEquals(await filesIn(dir), [`${H1}/question-4.md`]);
+  assertEquals(
+    await Deno.readTextFile(`${dir}/${H1}/question-3.md`),
+    "theirs\n",
+  );
+  assertStringIncludes(
+    await Deno.readTextFile(`${dir}/${H1}/question-1.md`),
+    "one",
+  );
+  // Each kind counts by itself.
+  await receipt({ to: "factory", handoff: "h1", text: "r" }, s, d);
+  assertEquals(await filesIn(dir), [`${H1}/receipt-1.md`]);
+  assertEquals(await porcelain(dir), `?? ${H1}/question-3.md\n`);
+});
+
+Deno.test("Q-AC3: no syn.md, a closed or cancelled handoff, an empty text and an unknown question are refused, and nothing is written", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await open({ to: "factory", handoff: "done", body: "x" }, s, d);
+  await handWritten(
+    dir,
+    "workspaces/factory/in/from-capture/done/syn-ack.md",
+    "claimed\n",
+  );
+  await handWritten(
+    dir,
+    "workspaces/factory/in/from-capture/done/ack.md",
+    "closed\n",
+  );
+  await open({ to: "factory", handoff: "gone", body: "x" }, s, d);
+  await handWritten(
+    dir,
+    "workspaces/factory/in/from-capture/gone/cancel.md",
+    "withdrawn\n",
+  );
+  // A folder with records but no syn.md is not a handoff.
+  await handWritten(
+    dir,
+    "workspaces/factory/in/from-capture/nosyn/receipt-1.md",
+    "stray\n",
+  );
+  const before = await head(dir);
+  const cases: Array<[string, () => Promise<unknown>, string]> = [
+    [
+      "missing",
+      () => question({ to: "factory", handoff: "nope", text: "q" }, s, d),
+      "no handoff nope",
+    ],
+    [
+      "no syn.md",
+      () => receipt({ to: "factory", handoff: "nosyn", text: "r" }, s, d),
+      "no handoff nosyn",
+    ],
+    [
+      "closed",
+      () => question({ to: "factory", handoff: "done", text: "q" }, s, d),
+      "closed",
+    ],
+    [
+      "closed decision",
+      () => decision({ to: "factory", handoff: "done", text: "d" }, s, d),
+      "closed",
+    ],
+    [
+      "cancelled",
+      () => receipt({ to: "factory", handoff: "gone", text: "r" }, s, d),
+      "cancelled",
+    ],
+    [
+      "empty",
+      () => question({ to: "factory", handoff: "h1", text: "  \n" }, s, d),
+      "empty",
+    ],
+    [
+      "unknown question",
+      () =>
+        decision(
+          { to: "factory", handoff: "h1", question: 4, text: "d" },
+          s,
+          d,
+        ),
+      "question-4.md",
+    ],
+    [
+      "bad name",
+      () => receipt({ to: "factory", handoff: "../h1", text: "r" }, s, d),
+      "handoff",
+    ],
+  ];
+  for (const [what, call, says] of cases) {
+    const err = await assertRejects(call, Error, undefined, what);
+    assertStringIncludes(err.message, says, what);
+    assertEquals(await head(dir), before, what);
+    assertEquals(await porcelain(dir), "", what);
+  }
+});
+
+Deno.test("Q-AC4: a file someone else staged beforehand stays staged and out of every record's commit", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await Deno.writeTextFile(`${dir}/other.md`, "someone else's\n");
+  await sh(dir, "add", "other.md");
+  // Their staged change to a file inside the handoff's folder, too.
+  await Deno.writeTextFile(`${dir}/${H1}/notes.md`, "theirs\n");
+  await sh(dir, "add", `${H1}/notes.md`);
+  await question({ to: "factory", handoff: "h1", text: "q" }, s, d);
+  assertEquals(await filesIn(dir), [`${H1}/question-1.md`]);
+  await decision(
+    { to: "factory", handoff: "h1", question: 1, text: "d" },
+    s,
+    d,
+  );
+  assertEquals(await filesIn(dir), [`${H1}/decision-1.md`]);
+  await receipt({ to: "factory", handoff: "h1", text: "r" }, s, d);
+  assertEquals(await filesIn(dir), [`${H1}/receipt-1.md`]);
+  assertEquals(await porcelain(dir), `A  other.md\nA  ${H1}/notes.md\n`);
+});
+
+Deno.test("Q-AC5: list shows an open handoff's questions with no decision, and drops one once a decision names it", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await open({ to: "factory", handoff: "quiet", body: "x" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "a" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "b" }, s, d);
+
+  let answer = await list({ to: "factory" }, s, d);
+  const h1 = () => answer.items.find((i) => i.name === "h1")!;
+  assertEquals(h1().questions, ["question-1.md", "question-2.md"]);
+  assertEquals(
+    answer.items.find((i) => i.name === "quiet")!.questions,
+    undefined,
+  );
+  assertStringIncludes(
+    answer.text,
+    `${H1} (from capture), unanswered: question-1.md, question-2.md`,
+  );
+  assertStringIncludes(
+    answer.text,
+    "workspaces/factory/in/from-capture/quiet (from capture)\n",
+  );
+
+  // A decision naming no question, or a receipt, answers nothing.
+  await decision({ to: "factory", handoff: "h1", text: "general" }, s, d);
+  await receipt({ to: "factory", handoff: "h1", text: "got it" }, s, d);
+  answer = await list({ to: "factory" }, s, d);
+  assertEquals(h1().questions, ["question-1.md", "question-2.md"]);
+
+  await decision(
+    { to: "factory", handoff: "h1", question: 2, text: "b!" },
+    s,
+    d,
+  );
+  answer = await list({ to: "factory" }, s, d);
+  assertEquals(h1().questions, ["question-1.md"]);
+  await decision(
+    { to: "factory", handoff: "h1", question: 1, text: "a!" },
+    s,
+    d,
+  );
+  answer = await list({ to: "factory" }, s, d);
+  assertEquals(h1().questions, undefined);
+  assertStringIncludes(answer.text, `${H1} (from capture)`);
+  assertEquals(answer.text.includes("unanswered"), false);
+});
+
+Deno.test("Q-AC5: only committed questions and decisions count", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "a" }, s, d);
+  // An answer written by hand but never committed doesn't count.
+  await Deno.writeTextFile(
+    `${dir}/${H1}/decision-1.md`,
+    "decision 1 by capture\nanswers: question-1.md\n\nyes\n",
+  );
+  const answer = await list({ to: "factory" }, s, d);
+  assertEquals(answer.items[0].questions, ["question-1.md"]);
+});
+
+Deno.test("Q-AC1: question, decision and receipt write a result their schema accepts", async () => {
+  const dir = await exchange();
+  using _ = stub(behaviour, "deps", () => deps(dir));
+  await open(
+    { to: "factory", handoff: "h1", body: "x" },
+    settings(dir),
+    deps(dir),
+  );
+  for (
+    const [name, input] of [
+      ["question", { to: "factory", handoff: "h1", text: "q" }],
+      ["decision", { to: "factory", handoff: "h1", question: 1, text: "d" }],
+      ["receipt", { to: "factory", handoff: "h1", text: "r" }],
+      ["list", { to: "factory" }],
+    ] as Array<[keyof typeof model.methods, Record<string, unknown>]>
+  ) {
+    const method = model.methods[name] as unknown as {
+      arguments: { parse: (v: unknown) => Record<string, unknown> };
+      execute: (a: unknown, c: unknown) => Promise<{ dataHandles: unknown[] }>;
+    };
+    let written: Record<string, unknown> = {};
+    await method.execute(method.arguments.parse(input), {
+      globalArgs: settings(dir),
+      writeResource: (_s: string, n: string, d: Record<string, unknown>) => {
+        written = d;
+        return Promise.resolve({ name: n });
+      },
+    });
+    assertEquals(ResultSchema.safeParse(written).success, true, name);
+    assertEquals(typeof written.text, "string", name);
+  }
+  const args = model.methods.decision.arguments;
+  assertEquals(
+    args.safeParse({ to: "f", handoff: "h", question: 0, text: "d" }).success,
+    false,
+  );
+  assertEquals(
+    args.safeParse({ to: "f", handoff: "h", text: "d" }).success,
+    true,
+  );
 });

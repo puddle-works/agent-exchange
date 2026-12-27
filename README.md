@@ -1,11 +1,12 @@
 # Herdr agent exchange: hand work between Capture, Factory and Herdr agents
 
 A Herdr agent exchange: hand work between Capture, Factory and Herdr agents as
-handoffs committed to a Git exchange, start a factory lead on a claimed handoff,
-and, in one phrase, hand a request to factory and start a factory lead on it,
-shown in a tab of the Herdr window and told to build; report whether each lead
-and helper terminal is live, with its request and its tab; and run fresh Herdr
-reviewers or workers whose replies are recorded there.
+handoffs committed to a Git exchange, with the questions, decisions and receipts
+agents leave beside them, start a factory lead on a claimed handoff, and, in one
+phrase, hand a request to factory and start a factory lead on it, shown in a tab
+of the Herdr window and told to build; report whether each lead and helper
+terminal is live, with its request and its tab; and run fresh Herdr reviewers or
+workers whose replies are recorded there.
 
 Starting agents (`invokeAndParse`, `startLead`, `handAndStartLead`) needs Herdr:
 set `hcBin` to its `hc` CLI (herdr-core), and install the `claude-reviewer`,
@@ -122,6 +123,12 @@ The exchange is a local Git repo (`exchangeDir`). This extension writes:
 - `syn-ack.md` beside it: claimed. `ack.md`: closed, holding the build result's
   path. `cancel.md`: cancelled, holding why the work stopped and what happened
   to its lead; a cancelled handoff is never built, claimed or given a lead.
+- `question-<n>.md`, `decision-<n>.md` and `receipt-<n>.md` beside it: the
+  questions, decisions and receipts agents leave while they work a handoff,
+  numbered from 1 for each kind. Each starts with a line saying which record it
+  is, who wrote it and when, such as `question 2 by factory, <time>`; a decision
+  that answers a question has a second line `answers: question-<n>.md`. Then
+  comes the text as given.
 - `workspaces/<sender>/out/<sender>/outcome-spec-<id>.v<version>.json`: the
   exported spec, with every email address left out.
 - `workspaces/<sender>/out/<sender>/<tags>-<time>-verdict.md`: a reviewer's
@@ -346,7 +353,8 @@ which a desk's setup reads.
 Every method but `invokeAndParse` writes one `result` resource:
 `{args, items, text, ranAt}`, where `items` are handoffs (`to`, `from`, `name`,
 `path`, `state`, and `number`, `title`, `spec`, `commit` when known; `startLead`
-and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
+and `handAndStartLead` add `terminal` and `record`; `question`, `decision` and
+`receipt` add `record`; `list` adds `questions`) and `text` is the answer.
 `terminals` also writes `terminals`, one entry per terminal (`address`, `role`,
 `live`, `records`, `requests`, `tab`, and `why` when there is no tab), and
 leaves `items` empty.
@@ -402,7 +410,44 @@ leaves `items` empty.
   closed handoff, whose build is recorded, is refused
   ([ADR-0006](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0006-cancel-a-handoff.md)).
 - `list(to)`: the open handoffs for `to` (a `syn.md` and no `syn-ack.md`), from
-  any sender, newest first by the commit that added the `syn.md`.
+  any sender, newest first by the commit that added the `syn.md`. A handoff with
+  committed questions that no committed decision answers lists them in
+  `questions` and on its line ("…, unanswered: question-1.md, question-3.md"). A
+  handoff with none has no `questions` and its line is as before.
+- `question(to, handoff, text)`, `decision(to, handoff, question?, text)` and
+  `receipt(to, handoff, text)`: for agents working a handoff, in place of
+  writing files by hand. Each writes the next `question-<n>.md`,
+  `decision-<n>.md` or `receipt-<n>.md` in the handoff's own folder, beside its
+  `syn.md`, and commits that one file by itself, as the other records are. The
+  number is one more than the highest of that kind already in the folder,
+  committed or not, so nothing is written over. `decision` with `question: 2`
+  answers `question-2.md`, which must exist; without it, the decision answers no
+  question. Each is refused, and nothing is written or committed, when there is
+  no handoff of that name with a `syn.md`, when the handoff is closed or
+  cancelled, or when the text is empty. Open and claimed handoffs both take
+  records. The text is written as given and calls no model, so put no
+  credentials in it
+  ([ADR-0010](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0010-questions-decisions-and-receipts.md)).
+
+  For example, a lead working `request-42-v1` asks, the owner decides, and the
+  lead says it has the answer:
+
+  ```bash
+  swamp behavior run agent-exchange-model question --repo-dir ~/dev/puddleworks-desk \
+    --input to=factory --input handoff=request-42-v1 \
+    --input text="Which port should the hub listen on?"
+  # Asked question 1 on workspaces/factory/in/from-capture/request-42-v1:
+  # workspaces/factory/in/from-capture/request-42-v1/question-1.md (exchange commit 3f2a9c1).
+  swamp behavior run agent-exchange-model decision --repo-dir ~/dev/puddleworks-desk \
+    --input to=factory --input handoff=request-42-v1 --input question=1 \
+    --input text="Port 3002."
+  swamp behavior run agent-exchange-model receipt --repo-dir ~/dev/puddleworks-desk \
+    --input to=factory --input handoff=request-42-v1 \
+    --input text="Read decision 1; building on port 3002."
+  ```
+
+  Before the decision, `list(to=factory)` shows the handoff (if still open) with
+  "unanswered: question-1.md"; after it, the line is plain again.
 - `invokeAndParse(prompt, tags, wallTimeoutMs?)`: start a fresh Herdr agent
   (`hc run --bg --no-parent --name ax-<random> --cwd <agentCwd> <agentTemplate>`),
   asking it to write its JSON reply to a temp file outside every repo with one

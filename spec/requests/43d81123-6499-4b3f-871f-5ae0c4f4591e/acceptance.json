@@ -1,0 +1,54 @@
+{
+  "criteria": [
+    {
+      "id": "AC1",
+      "tests": [
+        "Q-AC1: question, decision and receipt each commit one new file in the handoff's folder, and only it",
+        "Q-AC1: a claimed handoff takes records too, and a decision may answer no question",
+        "Q-AC1: question, decision and receipt write a result their schema accepts"
+      ]
+    },
+    {
+      "id": "AC2",
+      "tests": [
+        "Q-AC2: the next record gets the next number, and no existing file is overwritten"
+      ]
+    },
+    {
+      "id": "AC3",
+      "tests": [
+        "Q-AC3: no syn.md, a closed or cancelled handoff, an empty text and an unknown question are refused, and nothing is written"
+      ]
+    },
+    {
+      "id": "AC4",
+      "tests": [
+        "Q-AC4: a file someone else staged beforehand stays staged and out of every record's commit"
+      ]
+    },
+    {
+      "id": "AC5",
+      "tests": [
+        "Q-AC5: list shows an open handoff's questions with no decision, and drops one once a decision names it",
+        "Q-AC5: only committed questions and decisions count"
+      ]
+    },
+    {
+      "id": "AC6",
+      "tests": [
+        "R2: open, claim and close each commit one record and leave the exchange clean",
+        "R2: something else already staged stays staged and uncommitted",
+        "#16: cancelling an open or claimed handoff with no lead commits cancel.md with the reason, and says no lead was found",
+        "R3: list gives the open handoffs only, newest first, from any sender",
+        "R3: an exchange with nothing for that name lists nothing"
+      ]
+    },
+    {
+      "id": "AC7",
+      "tests": [],
+      "manual": {
+        "check": "README.md: the record files under The exchange, and question, decision and receipt under Methods with a worked example; docs/adr/0010-questions-decisions-and-receipts.md records T757-1, T757-2 and T757-3."
+      }
+    }
+  ]
+}
