@@ -52,4 +52,7 @@ e3223bfc-3d3e-431f-98b1-7b8ddb86d776, version 1 (Factory issue #233).
   screen read takes up to 3 s, so the worst case is about 63 s (65 s if hc's
   wait hangs). The owner chose to record this rather than shorten the waits
   (Y657 (a), 27 Dec 2026): shorter waits mean more hc calls on every turn, for a
-  case that is rarer than the trust prompt.
+  case that is rarer than the trust prompt. Superseded by ADR-0015 in
+  2026.12.27.5: the owner had the worst case brought under a minute (Y739 a), so
+  the wait checks in every 30 s, and the worst case, counting the kill and rm
+  this bullet left out, is 44 s.

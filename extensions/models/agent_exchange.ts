@@ -577,8 +577,16 @@ export function exchangeGit(dir: string, gitBin = "git"): Exec {
   };
 }
 
+/**
+ * How often a turn's `hc wait` checks in, in seconds. A blocked agent whose
+ * wait hc doesn't end is reported after this, plus the wait's 5 s margin and
+ * the 3 s each for the screen read, kill and rm: 44 s at worst (Y739 a,
+ * ADR-0015). It was 60 s, a 74 s worst case.
+ */
+const WAIT_SECONDS = 30;
+
 function realDeps(settings: GlobalArgs): Deps {
-  const waitSeconds = 60;
+  const waitSeconds = WAIT_SECONDS;
   return {
     git: exchangeGit(settings.exchangeDir),
     swamp: (args) => exec("swamp", args, SWAMP_TIMEOUT_MS),
@@ -3409,7 +3417,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.27.4",
+  version: "2026.12.27.5",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -3494,6 +3502,12 @@ export const model = {
       toVersion: "2026.12.27.4",
       description:
         "Add reviewRound: one review round of one exact commit, with a review request record committed before the reviewer starts and a verdict that names it. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.27.5",
+      description:
+        "invokeAndParse's hc wait checks in every 30 s (it was 60 s), so a blocked agent is reported within 44 s at worst. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

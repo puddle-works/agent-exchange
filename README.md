@@ -487,14 +487,17 @@ leaves `items` empty. `reviewRound` writes `round` (see
   from being sent (hc's `first_message.sent` is false) fails the turn as soon as
   `hc run` answers, before any `hc wait`, with hc's reason and the last lines of
   the screen. An agent that `hc wait` reports as `blocked` fails the turn at
-  that wait, and each wait checks in at least once a minute (60 s). **The worst
-  case is about 63 s:** if hc doesn't end a wait when the agent becomes blocked,
-  that wait runs its full 60 s before it reports `blocked`, and reading the
-  screen for the answer takes up to 3 s more (the wait itself is cut at 65 s if
-  hc hangs). This was left as it is on purpose: making waits shorter would mean
-  more hc calls on every turn, and a trust prompt before the first message, the
-  usual case, is reported at once
-  ([ADR-0008](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0008-terminal-liveness-is-not-queue-liveness.md)).
+  that wait, and each wait checks in every 30 s. **A blocked agent is reported
+  within 44 s at worst:** if hc doesn't end a wait when the agent becomes
+  blocked, that wait runs its full 30 s (cut at 35 s if hc hangs) before it
+  reports `blocked`, then the screen read, `hc kill` and `hc rm` take up to 3 s
+  each before the turn fails. Until 2026.12.27.5 the check-in was 60 s, a worst
+  case of 74 s; a live test measured 60.06 s, so the owner had it brought well
+  under a minute (Y739 a). A turn makes one more hc call per 30 s it runs
+  ([ADR-0015](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0015-a-blocked-agent-is-reported-within-44-seconds.md)).
+  The exact hc and herdr-app commands this package runs, and the fields it reads
+  from them, are in
+  [Herdr commands](https://github.com/puddle-works/agent-exchange/blob/main/docs/herdr-commands.md).
   It never answers the dialog for the agent: attach to it with
   `hc attach <terminal>` to see it. An agent that reports an error fails the
   turn, and JSON copied from the prompt is never taken as the reply, nested
