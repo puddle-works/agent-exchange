@@ -3,8 +3,8 @@
 ## Status
 
 Accepted (2026-12-24). Built in agent-exchange 2026.12.24.1 (commit d6da0f8) and
-carried into 2026.12.24.2; neither is published yet. It answers issues
-[#8](https://github.com/puddle-works/agent-exchange/issues/8),
+carried into 2026.12.24.2; published by 2026.12.24.3 at the latest. It answers
+issues [#8](https://github.com/puddle-works/agent-exchange/issues/8),
 [#9](https://github.com/puddle-works/agent-exchange/issues/9),
 [#10](https://github.com/puddle-works/agent-exchange/issues/10) and
 [#12](https://github.com/puddle-works/agent-exchange/issues/12), low findings

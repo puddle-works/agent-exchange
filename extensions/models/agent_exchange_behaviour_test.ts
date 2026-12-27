@@ -5824,7 +5824,8 @@ Deno.test("AX777V2-2: the README's example start limit fits inside the start-lea
 Deno.test("AX777V2-1: no ADR says it is not yet published for a version at or below the last published one", async () => {
   // The last version published from main, from the publish history the
   // coordinator holds (2026.12.24.3, 2026.12.26.1 and 2026.12.27.2 are
-  // published). Raise it when a later version is published.
+  // published). LAST_PUBLISHED must be raised in the same commit that marks
+  // an ADR published, or this test reports that ADR's older status line.
   const LAST_PUBLISHED = "2026.12.27.2";
   const parts = (v: string) => v.split(".").map(Number);
   const atOrBelow = (a: string, b: string) => {
@@ -5834,32 +5835,69 @@ Deno.test("AX777V2-1: no ADR says it is not yet published for a version at or be
     }
     return true;
   };
-  // The comparison itself, on both sides of the boundary.
-  assert(atOrBelow("2026.12.24.2", LAST_PUBLISHED));
-  assert(atOrBelow("2026.12.27.2", LAST_PUBLISHED));
-  assert(!atOrBelow("2026.12.27.3", LAST_PUBLISHED));
-  assert(!atOrBelow("2026.12.27.10", LAST_PUBLISHED));
+  // Every version named in a Status sentence that says something is not
+  // published. Version dots are followed by a digit, so splitting sentences
+  // on a dot followed by whitespace never splits a version.
+  const unpublishedClaims = (markdown: string): string[] => {
+    const status = markdown.split(/^## Status\s*$/m)[1]?.split(/^## /m)[0] ??
+      "";
+    const found: string[] = [];
+    for (const sentence of status.replace(/\s+/g, " ").split(/\.\s+/)) {
+      if (
+        !/\b(?:not yet published|neither is published|not published yet|unpublished)\b/i
+          .test(sentence)
+      ) continue;
+      for (const m of sentence.matchAll(/\b\d{4}(?:\.\d+){3}\b/g)) {
+        found.push(m[0]);
+      }
+    }
+    return found;
+  };
+  // The comparison itself, on both sides of a fixed boundary, so raising
+  // LAST_PUBLISHED does not change these checks.
+  assert(atOrBelow("2026.12.24.2", "2026.12.27.2"));
+  assert(atOrBelow("2026.12.27.2", "2026.12.27.2"));
+  assert(!atOrBelow("2026.12.27.3", "2026.12.27.2"));
+  assert(!atOrBelow("2026.12.27.10", "2026.12.27.2"));
+  // The pattern itself, on sample status lines, so the suite does not depend
+  // on some ADR still being unpublished.
+  assertEquals(
+    unpublishedClaims(
+      "# T\n\n## Status\n\nAccepted. Built in agent-exchange 2026.12.27.3, not yet\npublished. It replaces 2026.12.24.2.\n\n## Context\n\nx\n",
+    ),
+    ["2026.12.27.3"],
+  );
+  assertEquals(
+    unpublishedClaims(
+      "## Status\n\nAccepted (2026-12-24). Built in agent-exchange 2026.12.24.1 (commit d6da0f8) and\ncarried into 2026.12.24.2; neither is published yet. It answers issues.\n",
+    ),
+    ["2026.12.24.1", "2026.12.24.2"],
+  );
+  assertEquals(
+    unpublishedClaims(
+      "## Status\n\nAccepted. Built in 2026.12.24.2; published by\n2026.12.24.3 at the latest. Version 2026.12.20.1 is older.\n",
+    ),
+    [],
+  );
+  assertEquals(
+    unpublishedClaims(
+      "## Status\n\nAccepted. Built in 2026.12.27.3.\n\n## Context\n\n2026.12.20.1 was not yet published then.\n",
+    ),
+    [],
+  );
   const root = new URL("../../", import.meta.url);
-  let checked = 0;
   for await (const entry of Deno.readDir(new URL("docs/adr/", root))) {
     if (!entry.name.endsWith(".md")) continue;
-    const text = (await Deno.readTextFile(
+    const text = await Deno.readTextFile(
       new URL(`docs/adr/${entry.name}`, root),
-    )).replace(/\s+/g, " ");
-    for (
-      const m of text.matchAll(
-        /Built in agent-exchange ([0-9.]+[0-9]), not yet published/g,
-      )
-    ) {
-      checked++;
+    );
+    for (const version of unpublishedClaims(text)) {
       assert(
-        !atOrBelow(m[1], LAST_PUBLISHED),
-        `${entry.name} says ${m[1]} is not yet published`,
+        !atOrBelow(version, LAST_PUBLISHED),
+        `${entry.name} says ${version} is not yet published`,
       );
     }
   }
-  // ADR-0011 (this version) is still unpublished, so the pattern is live.
-  assert(checked >= 1);
 });
 
 Deno.test("AX777-2: only a start that runs out of time names the limit", async () => {
