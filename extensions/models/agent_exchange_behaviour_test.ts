@@ -4978,11 +4978,14 @@ Deno.test("AC5: 'are the leads alive' reaches only the leads-alive recipe, which
   assertEquals(r.tag.template, "{text}");
   assertEquals(r.tag.inputs, {});
   assertEquals(r.tag.empty, NO_TERMINALS);
-  assertStringIncludes(
-    r.tag.source.url,
-    "e3223bfc-3d3e-431f-98b1-7b8ddb86d776",
+  // Y658: no source link, and no local address anywhere in the file.
+  assertEquals("source" in r.tag, false);
+  const text = await Deno.readTextFile(
+    new URL(`../../workflows/${LEADS_ALIVE}`, import.meta.url),
   );
-  assertEquals(r.tag.source.version, 1);
+  for (const local of ["127.0.0.1", "localhost", "[::1]", "0.0.0.0"]) {
+    assertEquals(text.includes(local), false, local);
+  }
   assert(r.wf.tags.maxReruns);
   assert(r.wf.tags.maxWallClock);
   const manifest = parse(

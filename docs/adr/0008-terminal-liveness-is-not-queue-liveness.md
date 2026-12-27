@@ -44,3 +44,12 @@ It answers Capture request e3223bfc-3d3e-431f-98b1-7b8ddb86d776, version 1
   instead of guessing which terminals are live.
 - A record naming an old terminal stays in the exchange; each run reports it as
   not live until a new lead replaces the record.
+- The same request asks that an agent stuck on a dialog is reported as blocked
+  within a minute. `invokeAndParse` is not changed for it. A trust prompt that
+  stops the first message is reported as soon as `hc run` answers. An agent that
+  `hc wait` reports as `blocked` fails at that wait, but if hc doesn't end a
+  wait when the agent becomes blocked, the 60 s wait runs out first and the
+  screen read takes up to 3 s, so the worst case is about 63 s (65 s if hc's
+  wait hangs). The owner chose to record this rather than shorten the waits
+  (Y657 (a), 27 Dec 2026): shorter waits mean more hc calls on every turn, for a
+  case that is rarer than the trust prompt.

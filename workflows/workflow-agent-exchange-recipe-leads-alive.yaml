@@ -12,7 +12,7 @@ version: 1
 tags:
   maxReruns: "3"
   maxWallClock: "2m"
-  puddlerouterRecipe: '{"id":"agent-exchange-leads-alive","extension":"@puddleworks/agent-exchange","pattern":"^are the leads(?: and helpers)? alive(?: ?[?.!]+)?$","dataName":"result","inputs":{},"template":"{text}","empty":"No lead or helper terminals.","source":{"url":"http://127.0.0.1:3002/requests/e3223bfc-3d3e-431f-98b1-7b8ddb86d776","version":1}}'
+  puddlerouterRecipe: '{"id":"agent-exchange-leads-alive","extension":"@puddleworks/agent-exchange","pattern":"^are the leads(?: and helpers)? alive(?: ?[?.!]+)?$","dataName":"result","inputs":{},"template":"{text}","empty":"No lead or helper terminals."}'
 jobs:
   - name: main
     steps:

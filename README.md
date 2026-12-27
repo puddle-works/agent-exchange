@@ -416,24 +416,31 @@ leaves `items` empty.
   `first_message.sent` is false) fails the turn as soon as `hc run` answers,
   before any `hc wait`, with hc's reason and the last lines of the screen. An
   agent that `hc wait` reports as `blocked` fails the turn at that wait, and
-  each wait checks in at least once a minute (60 s). It never answers the dialog
-  for the agent: attach to it with `hc attach <terminal>` to see it. An agent
-  that reports an error fails the turn, and JSON copied from the prompt is never
-  taken as the reply, nested objects included, even when the screen wraps the
-  echo. **The turn's time limit** is `wallTimeoutMs` when the caller passes it,
-  as Capture's stand-in workflow does with its turn length, else 25 minutes.
-  `wallTimeoutMs` runs from 1 s to 1 hour (Capture sends 1 to 55 minutes). The
-  clock starts before the agent does, so starting it counts, and each wait is
-  cut to the time left. The agent is ended when the limit runs out, whether or
-  not it has finished, and a reply first seen after it, in the reply file or on
-  the screen, fails the turn: no verdict is committed from it. `hc run` is
-  bounded at the time left, each `hc wait` at its own `--timeout` plus 5 s, each
-  screen read at 3 s, and when the agent is ended its `hc kill` and `hc rm` get
-  3 s each. So a turn usually ends a few seconds late at most, and no more than
-  about 15 s late even if `hc` itself hangs. A screen read that fails or runs
-  out of time is reported as such: with no reply file, the turn fails saying the
-  screen couldn't be read, and anything else it shows reads "(couldn't read the
-  screen: …)".
+  each wait checks in at least once a minute (60 s). **The worst case is about
+  63 s:** if hc doesn't end a wait when the agent becomes blocked, that wait
+  runs its full 60 s before it reports `blocked`, and reading the screen for the
+  answer takes up to 3 s more (the wait itself is cut at 65 s if hc hangs). This
+  was left as it is on purpose: making waits shorter would mean more hc calls on
+  every turn, and a trust prompt before the first message, the usual case, is
+  reported at once
+  ([ADR-0008](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0008-terminal-liveness-is-not-queue-liveness.md)).
+  It never answers the dialog for the agent: attach to it with
+  `hc attach <terminal>` to see it. An agent that reports an error fails the
+  turn, and JSON copied from the prompt is never taken as the reply, nested
+  objects included, even when the screen wraps the echo. **The turn's time
+  limit** is `wallTimeoutMs` when the caller passes it, as Capture's stand-in
+  workflow does with its turn length, else 25 minutes. `wallTimeoutMs` runs from
+  1 s to 1 hour (Capture sends 1 to 55 minutes). The clock starts before the
+  agent does, so starting it counts, and each wait is cut to the time left. The
+  agent is ended when the limit runs out, whether or not it has finished, and a
+  reply first seen after it, in the reply file or on the screen, fails the turn:
+  no verdict is committed from it. `hc run` is bounded at the time left, each
+  `hc wait` at its own `--timeout` plus 5 s, each screen read at 3 s, and when
+  the agent is ended its `hc kill` and `hc rm` get 3 s each. So a turn usually
+  ends a few seconds late at most, and no more than about 15 s late even if `hc`
+  itself hangs. A screen read that fails or runs out of time is reported as
+  such: with no reply file, the turn fails saying the screen couldn't be read,
+  and anything else it shows reads "(couldn't read the screen: …)".
 
   With a reviewer template (its name holds `reviewer`) it also commits a verdict
   file. **The verdict mapping:** a reply whose `verdict` is `ready`,
