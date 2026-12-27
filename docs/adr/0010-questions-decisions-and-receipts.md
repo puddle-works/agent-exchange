@@ -2,10 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-27). Built in agent-exchange 2026.12.27.2, not yet published.
-It answers Capture request 43d81123-6499-4b3f-871f-5ae0c4f4591e, version 1
-(Factory issue #757), and records its recommended choices T757-1, T757-2 and
-T757-3.
+Accepted (2026-12-27). Built and published in agent-exchange 2026.12.27.2. It
+answers Capture request 43d81123-6499-4b3f-871f-5ae0c4f4591e, version 1 (Factory
+issue #757), and records its recommended choices T757-1, T757-2 and T757-3.
 
 ## Context
 
