@@ -590,11 +590,14 @@ leaves `items` empty.
   from 10 s to 10 minutes. A start Herdr confirms in time gets its tab and lead
   record as before. A start it doesn't confirm in time is ended and removed, and
   the answer names the limit, such as "hc couldn't start a lead on request-42-v1
-  within 60 s (startTimeoutMs): …". To give starts two minutes:
+  within 60 s (startTimeoutMs): …". The start-lead phrase's run is limited to 2
+  minutes (its workflow's `maxWallClock`), and its other steps take time too, so
+  a start limit above about 100 s is for direct `startLead` and
+  `handAndStartLead` calls, not the phrase. To give starts 90 s:
 
   ```bash
   swamp behavior edit agent-exchange-model
-  # under globalArguments, add:  startTimeoutMs: 120000
+  # under globalArguments, add:  startTimeoutMs: 90000
   ```
 
   A value below 10000 or above 600000 is refused when the instance is created or

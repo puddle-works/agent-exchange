@@ -5783,6 +5783,62 @@ Deno.test("S-AC3: startTimeoutMs below 10 s or above 600 s is refused when the s
   );
 });
 
+Deno.test("AX777V2-2: the README's example start limit fits inside the start-lead phrase's own run limit", async () => {
+  const read = (path: string) =>
+    Deno.readTextFile(new URL(`../../${path}`, import.meta.url));
+  const wf = parse(
+    await read("workflows/workflow-agent-exchange-recipe-start-lead.yaml"),
+  ) as { tags: { maxWallClock: string } };
+  const m = /^([0-9]+)m$/.exec(wf.tags.maxWallClock);
+  assert(m, `maxWallClock ${wf.tags.maxWallClock}`);
+  const wallMs = Number(m[1]) * 60_000;
+  const readme = await read("README.md");
+  const section = readme.slice(
+    readme.indexOf("**How long a start may take.**"),
+  );
+  const example = /startTimeoutMs: ([0-9]+)/.exec(section);
+  assert(example, "no startTimeoutMs example");
+  // The phrase's other steps need time too, so the example leaves 20 s.
+  assert(
+    Number(example[1]) <= wallMs - 20_000,
+    `example ${example[1]} ms vs the phrase's ${wallMs} ms`,
+  );
+  const limit =
+    "so a start limit above about 100 s is for direct `startLead` and `handAndStartLead` calls, not the phrase";
+  for (
+    const path of [
+      "README.md",
+      "docs/adr/0011-a-lead-start-may-take-60-seconds.md",
+    ]
+  ) {
+    const text = (await read(path)).replace(/\s+/g, " ");
+    assertStringIncludes(
+      text,
+      "The start-lead phrase's run is limited to 2 minutes",
+      path,
+    );
+    assertStringIncludes(text, limit, path);
+  }
+});
+
+Deno.test("AX777V2-1: of this month's 2026.12.27 builds, only this manifest version's ADR says it is not yet published", async () => {
+  const root = new URL("../../", import.meta.url);
+  const manifest = parse(
+    await Deno.readTextFile(new URL("manifest.yaml", root)),
+  ) as { version: string };
+  for await (const entry of Deno.readDir(new URL("docs/adr/", root))) {
+    if (!entry.name.endsWith(".md")) continue;
+    const text = (await Deno.readTextFile(
+      new URL(`docs/adr/${entry.name}`, root),
+    )).replace(/\s+/g, " ");
+    // 2026.12.27.2 is published; older lines' publish history isn't pinned.
+    const m =
+      /Built in agent-exchange (2026\.12\.27\.[0-9]+), not yet published/
+        .exec(text);
+    if (m) assertEquals(m[1], manifest.version, entry.name);
+  }
+});
+
 Deno.test("AX777-2: only a start that runs out of time names the limit", async () => {
   for (
     const [run, named] of [
@@ -5850,6 +5906,8 @@ Deno.test("AX777-1: the README and ADR-0011 say to wait out a pending start befo
   );
   assert(phrase.length > 0);
   assertEquals(phrase.includes("so the next phrase finds it"), false);
+  // AX777R3-1: nor that nothing unsafe follows a repeat.
+  assertEquals(phrase.includes("Nothing unsafe follows"), false);
   assertStringIncludes(
     phrase,
     `so a later phrase finds it once it is live; until then a repeat can start a second lead (see "How long a start may take")`,

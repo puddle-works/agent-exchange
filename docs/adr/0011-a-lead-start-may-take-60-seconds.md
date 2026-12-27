@@ -47,4 +47,8 @@ manager's call Y690 (a) on puddlerouter's 15 s, which the owner can reverse.
   once the start's limit has passed. A repeat while the start is pending can
   start a second lead; refusing a labelled lead that is still starting is left
   for a later version.
+- The start-lead phrase's run is limited to 2 minutes (its workflow's
+  `maxWallClock`, unchanged), and its other steps take time too, so a start
+  limit above about 100 s is for direct `startLead` and `handAndStartLead`
+  calls, not the phrase; the README's example uses 90 s (AX777V2-2).
 - `invokeAndParse`'s own timeouts are unchanged.
