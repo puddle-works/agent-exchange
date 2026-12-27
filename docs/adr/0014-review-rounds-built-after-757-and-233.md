@@ -19,10 +19,11 @@ It answers Capture request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1
 - T765-3 (a): `reviewRound` is built after #757 and #233 (2026.12.27.1 and
   2026.12.27.2), by the one agent-exchange writer.
 - It is stacked on #777 (2026.12.27.3) as version 2026.12.27.4, the
-  coordinator's call. If #777 changes or publishes first, this version is
-  rebased onto it.
+  coordinator's call. 2026.12.27.3 was published from main 424ef4f, and this
+  version is built on that commit.
 
 ## Consequences
 
 - One upgrade entry per version, in order, with no version claimed twice.
-- `reviewRound` waits for #777's publish before it can be published itself.
+- `reviewRound` was held until #777 was published; it can now be published on
+  its own.

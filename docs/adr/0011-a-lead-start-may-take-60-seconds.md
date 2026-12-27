@@ -2,10 +2,10 @@
 
 ## Status
 
-Accepted (2026-12-27). Built in agent-exchange 2026.12.27.3, not yet published.
-It answers Capture request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866, version 1
-(issue #777), and records its recommended choices T777-1 and T777-2 and the
-manager's call Y690 (a) on puddlerouter's 15 s, which the owner can reverse.
+Accepted (2026-12-27). Built and published in agent-exchange 2026.12.27.3. It
+answers Capture request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866, version 1 (issue
+#777), and records its recommended choices T777-1 and T777-2 and the manager's
+call Y690 (a) on puddlerouter's 15 s, which the owner can reverse.
 
 ## Context
 

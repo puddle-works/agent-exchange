@@ -5828,10 +5828,12 @@ Deno.test("AX777V2-2: the README's example start limit fits inside the start-lea
 
 Deno.test("AX777V2-1: no ADR says it is not yet published for a version at or below the last published one", async () => {
   // The last version published from main, from the publish history the
-  // coordinator holds (2026.12.24.3, 2026.12.26.1 and 2026.12.27.2 are
-  // published). LAST_PUBLISHED must be raised in the same commit that marks
-  // an ADR published, or this test reports that ADR's older status line.
-  const LAST_PUBLISHED = "2026.12.27.2";
+  // coordinator holds (2026.12.24.3, 2026.12.26.1, 2026.12.27.2 and
+  // 2026.12.27.3 are published). Raise LAST_PUBLISHED in the same commit
+  // that marks an ADR published. Marking the ADR without raising it does not
+  // fail this test: the test just stops guarding that version, silently,
+  // until the constant catches up.
+  const LAST_PUBLISHED = "2026.12.27.3";
   const parts = (v: string) => v.split(".").map(Number);
   const atOrBelow = (a: string, b: string) => {
     const [x, y] = [parts(a), parts(b)];
@@ -5842,7 +5844,10 @@ Deno.test("AX777V2-1: no ADR says it is not yet published for a version at or be
   };
   // Every version named in a Status sentence that says something is not
   // published. Version dots are followed by a digit, so splitting sentences
-  // on a dot followed by whitespace never splits a version.
+  // on a dot followed by whitespace never splits a version. The check is per
+  // sentence, so it misses a claim whose version and wording fall in
+  // different sentences ("Built in X. Not yet published.") or are split by
+  // an abbreviation such as "e.g. ". Write a status as one sentence.
   const unpublishedClaims = (markdown: string): string[] => {
     const status = markdown.split(/^## Status\s*$/m)[1]?.split(/^## /m)[0] ??
       "";
@@ -5884,6 +5889,20 @@ Deno.test("AX777V2-1: no ADR says it is not yet published for a version at or be
     ),
     [],
   );
+  // Each wording on its own, including a capitalised one.
+  const wordings: Array<[string, string[]]> = [
+    ["Built in 2026.12.28.1, unpublished.", ["2026.12.28.1"]],
+    ["Built in 2026.12.28.2 and not published yet.", ["2026.12.28.2"]],
+    ["Not yet published: 2026.12.28.3.", ["2026.12.28.3"]],
+    ["Built in 2026.12.28.4 and published.", []],
+  ];
+  for (const [line, versions] of wordings) {
+    assertEquals(
+      unpublishedClaims(`## Status\n\nAccepted. ${line}\n`),
+      versions,
+      line,
+    );
+  }
   assertEquals(
     unpublishedClaims(
       "## Status\n\nAccepted. Built in 2026.12.27.3.\n\n## Context\n\n2026.12.20.1 was not yet published then.\n",
