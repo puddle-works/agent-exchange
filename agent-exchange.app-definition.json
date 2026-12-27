@@ -31,7 +31,7 @@
     },
     {
       "name": "agentTemplate",
-      "description": "The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker.",
+      "description": "The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker. reviewRound needs a reviewer.",
       "sensitive": false
     },
     {

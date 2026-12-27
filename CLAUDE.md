@@ -304,4 +304,14 @@ from 10 s to 600 s) is version 1 of request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866
 [`spec/requests/8e89aa02-d0ad-41cf-9fdc-39f7c848b866/specification.v1.json`](spec/requests/8e89aa02-d0ad-41cf-9fdc-39f7c848b866/specification.v1.json)
 (see [ADR-0011](docs/adr/0011-a-lead-start-may-take-60-seconds.md)).
 
+The `reviewRound` method (one review round of a candidate repo at a full commit
+ID: a review request record committed first, the review through `invokeAndParse`
+with the reviewer template, and a verdict that names the record, repo and
+commit) is version 1 of request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370 (issue
+#765), whose agreed spec is copied in
+[`spec/requests/1d2d2d86-cdd9-444a-ba06-8e56b7c60370/specification.v1.json`](spec/requests/1d2d2d86-cdd9-444a-ba06-8e56b7c60370/specification.v1.json)
+(see [ADR-0012](docs/adr/0012-a-review-round-wraps-invokeandparse.md),
+[ADR-0013](docs/adr/0013-one-review-round-per-run.md) and
+[ADR-0014](docs/adr/0014-review-rounds-built-after-757-and-233.md)).
+
 File bugs and follow-ups as GitHub issues in this repo; don't run bd.

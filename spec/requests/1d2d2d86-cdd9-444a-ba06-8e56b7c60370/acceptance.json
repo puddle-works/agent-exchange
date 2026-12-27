@@ -1,0 +1,52 @@
+{
+  "criteria": [
+    {
+      "id": "AC1",
+      "tests": [
+        "RR-AC1: reviewRound commits the request record before the reviewer starts, then a verdict naming it, the repo and the commit",
+        "RR-AC1: a failing answer is committed as verdict: FAIL, as invokeAndParse maps it"
+      ]
+    },
+    {
+      "id": "AC2",
+      "tests": [
+        "RR-AC2: a second run for the same request and round is refused before anything starts"
+      ]
+    },
+    {
+      "id": "AC3",
+      "tests": [
+        "RR-AC3: a short commit ID, a branch name or a bad input is refused and nothing is written"
+      ]
+    },
+    {
+      "id": "AC4",
+      "tests": [
+        "RR-AC4: an unparseable reply leaves the request record, commits no verdict and reports the reason",
+        "RR-AC4: a reviewer that never starts is still looked for by the name it was given",
+        "RR-AC4: a verdict whose commit fails is reported as a failed round with no verdict"
+      ]
+    },
+    {
+      "id": "AC5",
+      "tests": [
+        "RR-AC5: a reviewer terminal left behind is reported",
+        "RR-AC5: hc's exit 3 and its not_found error each count as gone",
+        "RR-AC5: an hc get that fails is reported, not taken as gone"
+      ]
+    },
+    {
+      "id": "AC6",
+      "tests": [
+        "R4: invokeAndParse starts a fresh agent, returns its JSON reply and ends it",
+        "R4: a reviewer's verdict is committed: ready and minor_revision pass, the rest fail"
+      ]
+    },
+    {
+      "id": "AC7",
+      "tests": [
+        "RR-AC7: the README and ADRs describe reviewRound and each recommended choice"
+      ]
+    }
+  ]
+}

@@ -61,7 +61,7 @@ export const GlobalArgsSchema = z.object({
   ),
   hcBin: z.string().min(1).describe("The herdr-core binary or its hc alias."),
   agentTemplate: z.string().min(1).describe(
-    "The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker.",
+    "The hc template invokeAndParse starts: claude-reviewer (its verdict is committed to the exchange) or claude-worker. reviewRound needs a reviewer.",
   ),
   agentCwd: z.string().min(1).describe(
     "Working directory the herdr agent starts in.",
@@ -170,6 +170,25 @@ export const InvokeArgsSchema = z.object({
     "How long the turn may take in all, in milliseconds, such as Capture's stand-in turn length. From 1 s to 1 hour. The agent is stopped then, whether or not it has finished, and a reply first seen after it fails the turn. Leave it unset for the model's own 25 minutes.",
   ),
 });
+/** Arguments for `reviewRound`: one round of review of one exact commit. */
+export const ReviewRoundArgsSchema = z.object({
+  request: z.string().describe(
+    "What is being reviewed, as a name: lowercase letters, digits, '.', '_' or '-', such as agent-exchange-765. It names the request record.",
+  ),
+  round: z.number().describe(
+    "The round number, a whole number from 1. The caller decides whether another round is needed.",
+  ),
+  repo: z.string().describe(
+    "The candidate repo, on one line, such as puddle-works/agent-exchange. A URL with a user name or password in it is refused.",
+  ),
+  commit: z.string().describe(
+    "The candidate's full 40-character commit ID in lowercase hex. Short IDs and branch names are refused.",
+  ),
+  // Data, so a swamp that honours data: true passes it through unevaluated.
+  prompt: z.string().describe(
+    "What the reviewer is asked, as given. It goes into the request record, so put no credentials in it.",
+  ).meta({ data: true }),
+});
 
 /** One handoff in an answer. */
 export const ItemSchema = z.object({
@@ -218,6 +237,32 @@ export const TerminalSchema = z.object({
 /** One lead or helper terminal in a terminals answer. */
 export type Terminal = z.infer<typeof TerminalSchema>;
 
+/** One review round from reviewRound. */
+export const ReviewRoundSchema = z.object({
+  request: z.string(),
+  round: z.number().int(),
+  repo: z.string(),
+  /** The candidate's full commit ID. */
+  commit: z.string(),
+  /** The review request record, relative to the exchange. */
+  requestRecord: z.string(),
+  /** The exchange commit that holds the request record alone. */
+  requestCommit: z.string(),
+  /** The reviewer's hc terminal, or the name it was started with. */
+  terminal: z.string(),
+  /** PASS or FAIL, as the committed verdict file starts. */
+  verdict: z.enum(["PASS", "FAIL"]).optional(),
+  /** The verdict file, relative to the exchange. */
+  verdictFile: z.string().optional(),
+  verdictCommit: z.string().optional(),
+  /** Why the round has no committed verdict. */
+  failed: z.string().optional(),
+  /** Whether hc no longer has the reviewer's terminal; null when hc get failed. */
+  reviewerGone: z.boolean().nullable(),
+});
+/** One review round from reviewRound. */
+export type ReviewRound = z.infer<typeof ReviewRoundSchema>;
+
 /** What the result resource holds: the app spec's output. */
 const RESULT_DESCRIPTION = [
   "The handoff it opened or claimed, as text: its path in the exchange, ",
@@ -235,7 +280,10 @@ const RESULT_DESCRIPTION = [
   "agreed. For terminals, one line per lead or helper terminal: live or ",
   "not, its request and lead record, and its tab or why it has none, with ",
   'the same in terminals; or "No lead or helper terminals.". For ',
-  "giveTab, the tab the window reads back, or why it has none.",
+  "giveTab, the tab the window reads back, or why it has none. For ",
+  "reviewRound, the round's request record, its verdict or why it has ",
+  "none, and whether the reviewer's terminal is gone, with the same in ",
+  "round.",
 ].join("");
 
 /**
@@ -251,7 +299,8 @@ const RESULT_DESCRIPTION = [
  * commit; a lead already live on it, named with its tab, with nothing started;
  * the step that failed and what is left; or the whenEmpty line when the
  * request isn't agreed. For terminals, one line per lead or helper terminal,
- * with the same in `terminals`; for giveTab, the tab read back.
+ * with the same in `terminals`; for giveTab, the tab read back; for
+ * reviewRound, the round, with the same in `round`.
  */
 export const ResultSchema = z.object({
   /** The method's own arguments: each method writes its own. */
@@ -260,6 +309,8 @@ export const ResultSchema = z.object({
   text: z.string(),
   /** terminals: each lead and helper terminal. */
   terminals: z.array(TerminalSchema).optional(),
+  /** reviewRound: the round. */
+  round: ReviewRoundSchema.optional(),
   ranAt: z.iso.datetime(),
 });
 /** One run's result, as written to the result resource. */
@@ -285,6 +336,8 @@ export interface Answer {
   text: string;
   /** terminals: each lead and helper terminal. */
   terminals?: Terminal[];
+  /** reviewRound: the round. */
+  round?: ReviewRound;
 }
 
 // ------------------------------------------------------------ outside calls
@@ -2127,6 +2180,183 @@ async function recordVerdict(
   }
 }
 
+// -------------------------------------------------------------- reviewRound
+
+const FULL_COMMIT = /^[0-9a-f]{40}$/;
+
+/**
+ * One review round: commit a review request record for `repo` at `commit`,
+ * run the review through invokeAndParse with the configured reviewer
+ * template, whose verdict names the record, the repo and the commit, then
+ * check that hc no longer has the reviewer. Bad inputs and a round that
+ * already has a record are refused before anything is written or started. A
+ * failed or unparseable reply leaves the record and commits no verdict; the
+ * answer says why. One round per run: the caller decides on another.
+ */
+export async function reviewRound(
+  args: z.infer<typeof ReviewRoundArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  const request = checkName("request", args.request);
+  if (!Number.isInteger(args.round) || args.round < 1) {
+    throw new Error(
+      `round must be a whole number from 1: ${JSON.stringify(args.round)}`,
+    );
+  }
+  if (!FULL_COMMIT.test(args.commit)) {
+    throw new Error(
+      `commit must be the candidate's full 40-character commit ID in lowercase hex, not a short ID or a branch name: ${
+        JSON.stringify(args.commit)
+      }`,
+    );
+  }
+  const repo = args.repo.trim();
+  if (!repo || /\p{Cc}/u.test(args.repo)) {
+    throw new Error(
+      `repo must be one line naming the candidate repo: ${
+        JSON.stringify(args.repo)
+      }`,
+    );
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i.test(repo)) {
+    throw new Error(
+      "repo holds a user name or password: name the repo without credentials",
+    );
+  }
+  if (!args.prompt.trim()) throw new Error("prompt must say what to review");
+  if (!settings.agentTemplate.includes("reviewer")) {
+    throw new Error(
+      `A review round needs a reviewer template, and agentTemplate is ${
+        JSON.stringify(settings.agentTemplate)
+      }; nothing was written.`,
+    );
+  }
+  const sender = checkName("sender", settings.sender);
+  const requestRecord = `${
+    outbox(sender)
+  }/${request}-round-${args.round}-review-request.md`;
+  const head = `review round ${args.round} of ${request}`;
+  // commitRecords refuses a record that exists, before writing anything.
+  const requestCommit = await commitRecords(
+    settings.exchangeDir,
+    deps,
+    [{
+      path: requestRecord,
+      text: [
+        `review-request: ${request}`,
+        `round: ${args.round}`,
+        `repo: ${repo}`,
+        `commit: ${args.commit}`,
+        `template: ${settings.agentTemplate}`,
+        `requested: ${deps.now().toISOString()}`,
+        "",
+        "Prompt:",
+        "",
+        args.prompt.trimEnd(),
+        "",
+      ].join("\n"),
+    }],
+    `${sender}: request ${head} (${repo} ${args.commit.slice(0, 12)})`,
+  );
+  // The terminal hc gives the reviewer, else the name invokeAndParse gives it
+  // first thing, so a reviewer that half-started is still looked for.
+  let terminal = "";
+  const watched: Deps = {
+    ...deps,
+    suffix: () => {
+      const suffix = deps.suffix();
+      terminal = `ax-${suffix}`;
+      return suffix;
+    },
+    hc: async (hcArgs, timeoutMs) => {
+      const out = await deps.hc(hcArgs, timeoutMs);
+      if (hcArgs[0] === "run") {
+        try {
+          const address = JSON.parse(out.stdout).address;
+          if (typeof address === "string" && address) terminal = address;
+        } catch { /* the name stands */ }
+      }
+      return out;
+    },
+  };
+  let failed: string | undefined;
+  let verdict: ReviewRound["verdict"];
+  let verdictFile: string | undefined;
+  let verdictCommit: string | undefined;
+  try {
+    const response = await invokeAndParse(
+      {
+        prompt: `${args.prompt.trimEnd()}
+
+---
+This is ${head}. Review ${repo} at commit ${args.commit} and nothing else. The request record is ${requestRecord} in the agent exchange.`,
+        tags: {
+          "review-request": request,
+          round: String(args.round),
+          commit: args.commit,
+          repo,
+          "request-record": requestRecord,
+        },
+      },
+      settings,
+      watched,
+    );
+    if (response.verdictFile && response.commit) {
+      verdictFile = response.verdictFile;
+      verdictCommit = response.commit;
+      const text = await Deno.readTextFile(
+        `${settings.exchangeDir}/${verdictFile}`,
+      );
+      verdict = text.startsWith("verdict: PASS\n") ? "PASS" : "FAIL";
+    } else {
+      failed = `The reviewer answered, but its verdict was not committed: ${
+        response.commitError ?? "no verdict file"
+      }`;
+    }
+  } catch (e) {
+    failed = e instanceof Error ? e.message : String(e);
+  }
+  // invokeAndParse has ended and removed the reviewer; make sure hc agrees.
+  const look = await deps.hc(["get", terminal, "--json"], LOOK_MS);
+  const reviewerGone = look.code === 3 || look.stderr.includes('"not_found"')
+    ? true
+    : look.code === 0
+    ? false
+    : null;
+  const round: ReviewRound = {
+    request,
+    round: args.round,
+    repo,
+    commit: args.commit,
+    requestRecord,
+    requestCommit,
+    terminal,
+    ...(verdict ? { verdict, verdictFile, verdictCommit } : {}),
+    ...(failed ? { failed } : {}),
+    reviewerGone,
+  };
+  const lines = failed
+    ? [
+      `The ${head} failed: ${failed}`,
+      `The request record ${requestRecord} stays (exchange commit ${requestCommit}). No verdict was committed.`,
+    ]
+    : [
+      `The ${head}: verdict ${verdict}, in ${verdictFile} (exchange commit ${verdictCommit}). It names the request record ${requestRecord} (exchange commit ${requestCommit}), ${repo} and ${args.commit}.`,
+    ];
+  lines.push(
+    reviewerGone === true
+      ? `The reviewer ${terminal} was ended and removed.`
+      : reviewerGone === false
+      ? `The reviewer ${terminal} is still there: hc has it after kill and rm. End it with ${settings.hcBin} kill ${terminal} and ${settings.hcBin} rm ${terminal}.`
+      : `Couldn't check whether the reviewer ${terminal} is gone: ${
+        oneLine((look.stderr || look.stdout).trim().slice(0, 300)) ||
+        `hc get exited ${look.code}`
+      }.`,
+  );
+  return { items: [], text: lines.join("\n"), round };
+}
+
 // ---------------------------------------------------------------- startLead
 
 const LEAD_EMPTY =
@@ -3091,6 +3321,7 @@ export const behaviour = {
   decision,
   receipt,
   invokeAndParse,
+  reviewRound,
   startLead,
   handAndStartLead,
   terminals,
@@ -3114,12 +3345,13 @@ async function writeResult(
   args: Record<string, unknown>,
   answer: Promise<Answer>,
 ) {
-  const { items, text, terminals } = await answer;
+  const { items, text, terminals, round } = await answer;
   const result: Result = {
     args,
     items,
     text,
     ...(terminals ? { terminals } : {}),
+    ...(round ? { round } : {}),
     ranAt: new Date().toISOString(),
   };
   const handle = await context.writeResource("result", "result", result);
@@ -3129,7 +3361,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.27.3",
+  version: "2026.12.27.4",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -3208,6 +3440,12 @@ export const model = {
       toVersion: "2026.12.27.3",
       description:
         "Add the optional setting startTimeoutMs: how long a lead's start may take, 60 s when unset (it was a fixed 10 s). Existing settings are unchanged.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.27.4",
+      description:
+        "Add reviewRound: one review round of one exact commit, with a review request record committed before the reviewer starts and a verdict that names it. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -3378,6 +3616,20 @@ export const model = {
         );
         return { dataHandles: [handle] };
       },
+    },
+    reviewRound: {
+      description:
+        "One review round of a candidate repo at a full 40-character commit ID: commit workspaces/<sender>/out/<sender>/<request>-round-<n>-review-request.md first (refused if it exists), run the review through invokeAndParse with the reviewer template, whose committed verdict names that record, the repo and the commit, then check that hc no longer has the reviewer. A failed or unparseable reply leaves the record and commits no verdict, and the result says why. One round per run.",
+      arguments: ReviewRoundArgsSchema,
+      execute: (
+        args: z.infer<typeof ReviewRoundArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(
+          context,
+          args,
+          behaviour.reviewRound(args, context.globalArgs),
+        ),
     },
   },
 };

@@ -38,6 +38,7 @@ import {
   REFUSED,
   ResponseSchema,
   ResultSchema,
+  reviewRound,
   run,
   startLead,
   terminals,
@@ -3585,7 +3586,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.27.3");
+  assertEquals(model.version, "2026.12.27.4");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -3617,7 +3618,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.27.3 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.27.4 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -3640,9 +3641,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.27.3 with its setti
     "2026.12.26.1",
     "2026.12.27.1",
     "2026.12.27.2",
+    "2026.12.27.3",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.27.3");
+  assertEquals(model.version, "2026.12.27.4");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -4729,6 +4731,9 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
     "startTimeoutMs" in upgrades[12].upgradeAttributes({ ...old }),
     false,
   );
+  // 2026.12.27.4 adds reviewRound, not settings.
+  assertEquals(upgrades[13].toVersion, "2026.12.27.4");
+  assertEquals(upgrades[13].upgradeAttributes({ ...old }), old);
 });
 
 // ------------------------------------- #233: terminals, their tabs, a recipe
@@ -5984,4 +5989,401 @@ Deno.test("AX777-1: the README and ADR-0011 say to wait out a pending start befo
     consequences,
     `learns of the lead with "are the leads alive", or by saying the phrase again once the start's limit has passed. A repeat while the start is pending can start a second lead;`,
   );
+});
+
+// ---------------------------------------------------------------- #765 reviewRound
+
+const SHA = "0123456789abcdef0123456789abcdef01234567";
+const ROUND_RECORD = (n = 1) =>
+  `workspaces/capture/out/capture/ax-765-round-${n}-review-request.md`;
+const READY = { text: '{"verdict":"ready","findings":[]}', onWait: 1 };
+
+/**
+ * fakeHc, with an hc get that finds no terminal once hc rm has run, unless
+ * `left` keeps it there or `getFails` makes hc get fail.
+ */
+function roundHc(
+  script: HcScript & {
+    left?: boolean;
+    getFails?: boolean;
+    /** How hc says the terminal is gone: exit 3, a not_found error, or both. */
+    goneAs?: "code" | "stderr";
+    runFails?: boolean;
+    onRun?: () => Promise<void>;
+  },
+) {
+  const inner = fakeHc(script);
+  let removed = false;
+  const hc: Exec = async (args, ms) => {
+    if (args[0] === "run") {
+      if (script.onRun) await script.onRun();
+      if (script.runFails) {
+        inner.calls.push(args);
+        return { code: 1, stdout: "", stderr: "hc: the template failed" };
+      }
+    }
+    if (args[0] === "rm") removed = true;
+    if (args[0] === "get") {
+      inner.calls.push(args);
+      if (script.getFails) {
+        return { code: 1, stdout: "", stderr: "hc: server not running" };
+      }
+      if (removed && !script.left) {
+        return {
+          code: script.goneAs === "stderr" ? 1 : 3,
+          stdout: "",
+          stderr: script.goneAs === "code" ? "" : '{"error":"not_found"}',
+        };
+      }
+      return {
+        code: 0,
+        stdout: JSON.stringify({
+          address: "t9",
+          state: "live",
+          foreground: { argv: ["claude"] },
+        }),
+        stderr: "",
+      };
+    }
+    return inner.hc(args, ms);
+  };
+  return { hc, calls: inner.calls };
+}
+
+const roundArgs = (over: Record<string, unknown> = {}) =>
+  ({
+    request: "ax-765",
+    round: 1,
+    repo: "puddle-works/agent-exchange",
+    commit: SHA,
+    prompt: "Review the reviewRound change.",
+    ...over,
+  }) as Parameters<typeof reviewRound>[0];
+
+/** The verdict files in the sender's outbox. */
+async function verdictFiles(dir: string): Promise<string[]> {
+  const found: string[] = [];
+  try {
+    for await (
+      const e of Deno.readDir(`${dir}/workspaces/capture/out/capture`)
+    ) {
+      if (e.name.endsWith("-verdict.md")) found.push(e.name);
+    }
+  } catch { /* no outbox */ }
+  return found;
+}
+
+Deno.test("RR-AC1: reviewRound commits the request record before the reviewer starts, then a verdict naming it, the repo and the commit", async () => {
+  const dir = await exchange();
+  let atStart = "";
+  const { hc, calls } = roundHc({
+    reply: READY,
+    onRun: async () => {
+      // Committed, not just written, when the reviewer starts.
+      atStart = await sh(dir, "show", `HEAD:${ROUND_RECORD()}`);
+      assertEquals(await porcelain(dir), "");
+    },
+  });
+  const out = await reviewRound(roundArgs(), settings(dir), deps(dir, { hc }));
+  for (
+    const line of [
+      "review-request: ax-765\n",
+      "round: 1\n",
+      "repo: puddle-works/agent-exchange\n",
+      `commit: ${SHA}\n`,
+      "template: claude-reviewer\n",
+      "Review the reviewRound change.",
+    ]
+  ) assertStringIncludes(atStart, line);
+  assert(atStart.startsWith("review-request: ax-765\n"), atStart);
+  // One reviewer, from the configured template, ended, removed, then looked for.
+  assertEquals(verbs(calls), ["run", "wait", "kill", "rm", "get"]);
+  const runArgs = calls[0];
+  assertEquals(runArgs[runArgs.length - 2], "claude-reviewer");
+  assertEquals(runArgs[runArgs.indexOf("--label") + 1], "role=reviewer");
+  const prompt = runArgs[runArgs.length - 1];
+  for (
+    const s of [
+      "Review the reviewRound change.",
+      SHA,
+      "puddle-works/agent-exchange",
+      ROUND_RECORD(),
+    ]
+  ) assertStringIncludes(prompt, s);
+  assertEquals(calls[4], ["get", "t9", "--json"]);
+  const r = out.round!;
+  assertEquals(r.requestRecord, ROUND_RECORD());
+  assertEquals(r.verdict, "PASS");
+  assertEquals(r.failed, undefined);
+  const verdict = await Deno.readTextFile(`${dir}/${r.verdictFile}`);
+  assert(verdict.startsWith("verdict: PASS\n"), verdict);
+  for (const s of [ROUND_RECORD(), "puddle-works/agent-exchange", SHA]) {
+    assertStringIncludes(verdict, s);
+  }
+  // Two new commits: the request record alone, then the verdict on top.
+  assertEquals(await count(dir), 3);
+  assertEquals((await sh(dir, "rev-parse", "HEAD^")).trim(), r.requestCommit);
+  assertEquals(await head(dir), r.verdictCommit);
+  assertEquals(
+    await sh(dir, "show", "--name-only", "--format=", r.requestCommit),
+    `${ROUND_RECORD()}\n`,
+  );
+  assertEquals(r.terminal, "t9");
+  assertEquals(r.reviewerGone, true);
+  assertStringIncludes(out.text, "verdict PASS");
+  assertStringIncludes(out.text, "ended and removed");
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("RR-AC1: a failing answer is committed as verdict: FAIL, as invokeAndParse maps it", async () => {
+  const dir = await exchange();
+  const { hc } = roundHc({
+    reply: { text: '{"verdict":"major_revision"}', onWait: 1 },
+  });
+  const out = await reviewRound(roundArgs(), settings(dir), deps(dir, { hc }));
+  assertEquals(out.round!.verdict, "FAIL");
+  const verdict = await Deno.readTextFile(
+    `${dir}/${out.round!.verdictFile}`,
+  );
+  assert(verdict.startsWith("verdict: FAIL\n"), verdict);
+  assertStringIncludes(out.text, "verdict FAIL");
+});
+
+Deno.test("RR-AC2: a second run for the same request and round is refused before anything starts", async () => {
+  const dir = await exchange();
+  await reviewRound(
+    roundArgs(),
+    settings(dir),
+    deps(dir, { hc: roundHc({ reply: READY }).hc }),
+  );
+  const before = await head(dir);
+  const again = roundHc({ reply: READY });
+  await assertRejects(
+    () =>
+      reviewRound(
+        roundArgs({ prompt: "Again." }),
+        settings(dir),
+        deps(dir, { hc: again.hc }),
+      ),
+    Error,
+    `${ROUND_RECORD()} already exists`,
+  );
+  assertEquals(again.calls, []);
+  assertEquals(await head(dir), before);
+  assertEquals(await porcelain(dir), "");
+  // A record written by hand and not committed blocks its round too.
+  await Deno.writeTextFile(`${dir}/${ROUND_RECORD(3)}`, "by hand\n");
+  await assertRejects(
+    () =>
+      reviewRound(
+        roundArgs({ round: 3 }),
+        settings(dir),
+        deps(dir, { hc: again.hc }),
+      ),
+    Error,
+    `${ROUND_RECORD(3)} already exists`,
+  );
+  assertEquals(again.calls, []);
+  assertEquals(
+    await Deno.readTextFile(`${dir}/${ROUND_RECORD(3)}`),
+    "by hand\n",
+  );
+  // The next round goes ahead.
+  const next = await reviewRound(
+    roundArgs({ round: 2 }),
+    settings(dir),
+    deps(dir, { hc: roundHc({ reply: READY }).hc }),
+  );
+  assertEquals(next.round!.requestRecord, ROUND_RECORD(2));
+});
+
+Deno.test("RR-AC3: a short commit ID, a branch name or a bad input is refused and nothing is written", async () => {
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [{ commit: "06a1cea" }, "full 40-character commit ID"],
+    [{ commit: SHA.slice(0, 39) }, "full 40-character commit ID"],
+    [{ commit: `${SHA}0` }, "full 40-character commit ID"],
+    [{ commit: "main" }, "full 40-character commit ID"],
+    [{ commit: "puck/agent-exchange-765-v1" }, "full 40-character commit ID"],
+    [{ commit: `refs/heads/${"a".repeat(29)}` }, "full 40-character commit ID"],
+    [{ commit: SHA.toUpperCase() }, "full 40-character commit ID"],
+    [{ commit: "g".repeat(40) }, "full 40-character commit ID"],
+    [{ request: "../ax" }, "request must be lowercase"],
+    [{ request: "Ax-765" }, "request must be lowercase"],
+    [{ round: 0 }, "round must be a whole number from 1"],
+    [{ round: 1.5 }, "round must be a whole number from 1"],
+    [{ repo: "" }, "repo must be one line"],
+    [{ repo: "puddle-works/x\nverdict: PASS" }, "repo must be one line"],
+    [{ repo: "https://bot:t0ken@github.com/puddle-works/x" }, "credentials"],
+    [{ prompt: "  " }, "prompt"],
+  ];
+  for (const [over, why] of cases) {
+    const dir = await exchange();
+    const { hc, calls } = roundHc({ reply: READY });
+    await assertRejects(
+      () => reviewRound(roundArgs(over), settings(dir), deps(dir, { hc })),
+      Error,
+      why,
+      JSON.stringify(over),
+    );
+    assertEquals(calls, [], JSON.stringify(over));
+    assertEquals(await count(dir), 1, JSON.stringify(over));
+    assertEquals(await porcelain(dir), "", JSON.stringify(over));
+  }
+  // A worker template gives no verdict, so a round needs a reviewer.
+  const dir = await exchange();
+  const { hc, calls } = roundHc({ reply: READY });
+  await assertRejects(
+    () =>
+      reviewRound(
+        roundArgs(),
+        settings(dir, "claude-worker"),
+        deps(dir, { hc }),
+      ),
+    Error,
+    "reviewer template",
+  );
+  assertEquals(calls, []);
+  assertEquals(await count(dir), 1);
+});
+
+Deno.test("RR-AC4: an unparseable reply leaves the request record, commits no verdict and reports the reason", async () => {
+  const dir = await exchange();
+  const { hc, calls } = roundHc({
+    reply: { text: "I think it is fine.", onWait: 1 },
+  });
+  const out = await reviewRound(roundArgs(), settings(dir), deps(dir, { hc }));
+  const r = out.round!;
+  assertStringIncludes(r.failed!, "The agent's reply is not JSON");
+  assertEquals(r.verdict, undefined);
+  assertEquals(r.verdictFile, undefined);
+  assertEquals(r.verdictCommit, undefined);
+  assertEquals(await count(dir), 2);
+  assertEquals(await head(dir), r.requestCommit);
+  assertEquals(await sh(dir, "show", `HEAD:${ROUND_RECORD()}`) !== "", true);
+  assertEquals(await verdictFiles(dir), []);
+  assertEquals(await porcelain(dir), "");
+  assertStringIncludes(out.text, "failed");
+  assertStringIncludes(out.text, "The agent's reply is not JSON");
+  assertStringIncludes(out.text, "No verdict was committed");
+  assertStringIncludes(out.text, ROUND_RECORD());
+  // The reviewer was still ended, removed and looked for.
+  assertEquals(verbs(calls).slice(-3), ["kill", "rm", "get"]);
+  assertEquals(r.reviewerGone, true);
+});
+
+Deno.test("RR-AC4: a reviewer that never starts is still looked for by the name it was given", async () => {
+  const dir = await exchange();
+  const { hc, calls } = roundHc({ runFails: true });
+  const out = await reviewRound(roundArgs(), settings(dir), deps(dir, { hc }));
+  assertStringIncludes(out.round!.failed!, "hc run");
+  assertEquals(out.round!.terminal, "ax-k3x9q2");
+  assertEquals(calls.at(-1), ["get", "ax-k3x9q2", "--json"]);
+  assertEquals(await count(dir), 2);
+  assertEquals(await verdictFiles(dir), []);
+});
+
+Deno.test("RR-AC4: a verdict whose commit fails is reported as a failed round with no verdict", async () => {
+  const dir = await exchange();
+  await Deno.writeTextFile(
+    `${dir}/.git/hooks/pre-commit`,
+    '#!/bin/sh\ngit diff --cached --name-only | grep -q -- "-verdict.md$" && { echo "no verdicts today" >&2; exit 1; }\nexit 0\n',
+  );
+  await Deno.chmod(`${dir}/.git/hooks/pre-commit`, 0o755);
+  const { hc } = roundHc({ reply: READY });
+  const out = await reviewRound(roundArgs(), settings(dir), deps(dir, { hc }));
+  const r = out.round!;
+  assertStringIncludes(r.failed!, "verdict was not committed");
+  assertStringIncludes(r.failed!, "no verdicts today");
+  assertEquals(r.verdict, undefined);
+  assertEquals(r.verdictFile, undefined);
+  assertEquals(await count(dir), 2);
+  assertEquals(await verdictFiles(dir), []);
+  assertStringIncludes(out.text, "No verdict was committed");
+});
+
+Deno.test("RR-AC5: a reviewer terminal left behind is reported", async () => {
+  const dir = await exchange();
+  const { hc } = roundHc({ reply: READY, left: true });
+  const out = await reviewRound(roundArgs(), settings(dir), deps(dir, { hc }));
+  assertEquals(out.round!.reviewerGone, false);
+  assertEquals(out.round!.verdict, "PASS");
+  assertStringIncludes(out.text, "The reviewer t9 is still there");
+  assert(!out.text.includes("ended and removed"), out.text);
+});
+
+Deno.test("RR-AC5: hc's exit 3 and its not_found error each count as gone", async () => {
+  for (const goneAs of ["code", "stderr"] as const) {
+    const dir = await exchange();
+    const { hc } = roundHc({ reply: READY, goneAs });
+    const out = await reviewRound(
+      roundArgs(),
+      settings(dir),
+      deps(dir, { hc }),
+    );
+    assertEquals(out.round!.reviewerGone, true, goneAs);
+    assertStringIncludes(out.text, "The reviewer t9 was ended and removed.");
+  }
+});
+
+Deno.test("RR-AC5: an hc get that fails is reported, not taken as gone", async () => {
+  const dir = await exchange();
+  const { hc } = roundHc({ reply: READY, getFails: true });
+  const out = await reviewRound(roundArgs(), settings(dir), deps(dir, { hc }));
+  assertEquals(out.round!.reviewerGone, null);
+  assertStringIncludes(
+    out.text,
+    "Couldn't check whether the reviewer t9 is gone",
+  );
+  assertStringIncludes(out.text, "hc: server not running");
+  assert(!out.text.includes("ended and removed"), out.text);
+});
+
+Deno.test("RR: reviewRound writes a result its schema accepts", async () => {
+  const dir = await exchange();
+  using _ = stub(
+    behaviour,
+    "deps",
+    () => deps(dir, { hc: roundHc({ reply: READY }).hc }),
+  );
+  const method = model.methods.reviewRound;
+  let written: Record<string, unknown> = {};
+  const out = await method.execute(method.arguments.parse(roundArgs()), {
+    globalArgs: settings(dir),
+    writeResource: (_s: string, n: string, d: Record<string, unknown>) => {
+      written = d;
+      return Promise.resolve({ name: n });
+    },
+  });
+  assertEquals(out.dataHandles.length, 1);
+  assertEquals(ResultSchema.safeParse(written).success, true);
+  assertEquals(
+    (written.round as Record<string, unknown>).requestRecord,
+    ROUND_RECORD(),
+  );
+  assertEquals((written.args as Record<string, unknown>).commit, SHA);
+  // The prompt is passed as given, never evaluated.
+  const shape = (method.arguments as unknown as {
+    shape: Record<string, { meta: () => Record<string, unknown> | undefined }>;
+  }).shape;
+  assertEquals(shape.prompt.meta()?.data, true);
+});
+
+Deno.test("RR-AC7: the README and ADRs describe reviewRound and each recommended choice", async () => {
+  const root = new URL("../../", import.meta.url);
+  const readme = await Deno.readTextFile(new URL("README.md", root));
+  assertStringIncludes(readme, "### Run a review round (`reviewRound`)");
+  assertStringIncludes(readme, "-round-<n>-review-request.md");
+  const adrs: Record<string, string> = {
+    "T765-1": "0012-a-review-round-wraps-invokeandparse.md",
+    "T765-2": "0013-one-review-round-per-run.md",
+    "T765-3": "0014-review-rounds-built-after-757-and-233.md",
+  };
+  for (const [choice, file] of Object.entries(adrs)) {
+    const text = await Deno.readTextFile(new URL(`docs/adr/${file}`, root));
+    assertStringIncludes(text, choice, file);
+    for (const h of ["Status", "Context", "Decision", "Consequences"]) {
+      assertStringIncludes(text, `\n## ${h}\n`, `${file}: ${h}`);
+    }
+    assertStringIncludes(readme, file, file);
+  }
 });

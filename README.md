@@ -5,13 +5,14 @@ handoffs committed to a Git exchange, with the questions, decisions and receipts
 agents leave beside them, start a factory lead on a claimed handoff, and, in one
 phrase, hand a request to factory and start a factory lead on it, shown in a tab
 of the Herdr window and told to build; report whether each lead and helper
-terminal is live, with its request and its tab; and run fresh Herdr reviewers or
-workers whose replies are recorded there.
+terminal is live, with its request and its tab; run fresh Herdr reviewers or
+workers whose replies are recorded there; and run one review round of an exact
+commit, with a record of what was asked and a verdict that names it.
 
-Starting agents (`invokeAndParse`, `startLead`, `handAndStartLead`) needs Herdr:
-set `hcBin` to its `hc` CLI (herdr-core), and install the `claude-reviewer`,
-`claude-worker` and `claude-lead` role templates from
-[Nightwire](https://github.com/jpisgeek/nightwire) with
+Starting agents (`invokeAndParse`, `reviewRound`, `startLead`,
+`handAndStartLead`) needs Herdr: set `hcBin` to its `hc` CLI (herdr-core), and
+install the `claude-reviewer`, `claude-worker` and `claude-lead` role templates
+from [Nightwire](https://github.com/jpisgeek/nightwire) with
 `sh extras/deploy-templates.sh`, as its `INSTALL.md` says. A lead's tab in the
 Herdr window comes from the Herdr app's `herdr-app` CLI, found on `PATH`.
 Nightwire's Exchange panel shows the exchange.
@@ -324,7 +325,9 @@ version 1, hash
 later requests, each with its outcome spec and change plan in `spec/requests/`:
 the one-phrase lead is
 [request 0e468a86](http://127.0.0.1:3002/requests/0e468a86-b373-4b97-98b7-a2e4d1d754ba),
-version 2.
+version 2, and the review round is request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370,
+version 1, hash
+`d60b94527b98198e2e9fde1341982e79d73eb33fbe9b62494ed3e0fbc0ece28e`.
 
 - Extension: `@puddleworks/agent-exchange` in
   `extensions/models/agent_exchange.ts`
@@ -346,7 +349,7 @@ version 2.
 | `captureAs`      | Your email in Capture's people list; Capture's `export_outcome_spec` and `list_requests` run as this person. It is never written to the exchange.                   |
 | `sender`         | The exchange name handoffs come from, such as `capture`: they are written under `in/from-<sender>/`, and other records under `workspaces/<sender>/out/<sender>/`.   |
 | `hcBin`          | The herdr-core binary or its `hc` alias.                                                                                                                            |
-| `agentTemplate`  | The hc template `invokeAndParse` starts: `claude-reviewer` (its verdict is committed to the exchange) or `claude-worker`.                                           |
+| `agentTemplate`  | The hc template `invokeAndParse` starts: `claude-reviewer` (its verdict is committed to the exchange) or `claude-worker`. `reviewRound` needs a reviewer.           |
 | `agentCwd`       | Working directory the Herdr agent starts in.                                                                                                                        |
 | `leadTemplate`   | The hc lead template `startLead` starts, such as `claude-lead`. Optional: leave it unset if you don't start leads; `startLead` then refuses and names it.           |
 | `leadCwd`        | The builder's folder the factory lead starts in, such as `~/dev/builder-workbench` expanded. Optional, as `leadTemplate` is.                                        |
@@ -365,7 +368,8 @@ and `handAndStartLead` add `terminal` and `record`; `question`, `decision` and
 `receipt` add `record`; `list` adds `questions`) and `text` is the answer.
 `terminals` also writes `terminals`, one entry per terminal (`address`, `role`,
 `live`, `records`, `requests`, `tab`, and `why` when there is no tab), and
-leaves `items` empty.
+leaves `items` empty. `reviewRound` writes `round` (see
+[Run a review round](#run-a-review-round-reviewround)) and leaves `items` empty.
 
 - `run(number)`, what the pick-up recipe calls (with 0). `number > 0`: hand that
   request to factory; its answer names "start a factory lead for #N" as the next
@@ -679,6 +683,70 @@ leaves `items` empty.
   [ADR-0008](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0008-terminal-liveness-is-not-queue-liveness.md)
   and
   [ADR-0009](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0009-a-tab-only-when-asked.md).
+
+### Run a review round (`reviewRound`)
+
+A review round asks one fresh reviewer to look at one exact commit of a repo,
+and keeps a record of the question and the answer in the exchange. Use it each
+time a candidate is ready for review; if the reviewer finds problems, fix them
+in a new commit and run the next round on that commit.
+
+`reviewRound(request, round, repo, commit, prompt)` does three things, in order:
+
+1. It commits a **review request record** by itself, before any reviewer starts:
+   `workspaces/<sender>/out/<sender>/<request>-round-<n>-review-request.md`. It
+   holds the request name, the round, the repo, the commit, the reviewer
+   template, the time and your prompt.
+2. It runs the review through `invokeAndParse` with the instance's reviewer
+   template, unchanged. The reviewer's prompt is yours plus a line naming the
+   round, the repo, the commit and the record. The verdict file it commits
+   starts `verdict: PASS` or `verdict: FAIL`, as every reviewer verdict does,
+   and lists the request record, the repo and the commit.
+3. It checks that hc no longer has the reviewer's terminal.
+
+**It refuses before writing or starting anything** when the commit isn't a full
+40-character commit ID (a short ID such as `06a1cea` or a branch name such as
+`main`), the request name isn't lowercase letters, digits, `.`, `_` or `-`, the
+round isn't a whole number from 1, the repo is empty, runs over more than one
+line or is a URL with a user name or password in it, the prompt is empty, or the
+instance's `agentTemplate` isn't a reviewer. It also refuses a round that
+already has a request record, so each round runs once.
+
+**A failed round keeps its record and commits no verdict.** If the reviewer's
+reply fails or isn't JSON, or its verdict can't be committed, the answer says
+why and the record stays. Run the next round number to try again. If hc still
+has the reviewer afterwards, the answer says so and gives the `hc kill` and
+`hc rm` that end it; if hc can't be asked, it says that instead of claiming the
+reviewer is gone.
+
+The `result` resource's `round` holds `request`, `round`, `repo`, `commit`,
+`requestRecord`, `requestCommit`, `terminal`, then `verdict`, `verdictFile` and
+`verdictCommit`, or `failed`, and `reviewerGone` (true, false, or null when hc
+couldn't be asked). Run it on a reviewer instance, such as Capture's
+`agent-exchange-reviewer`:
+
+```bash
+swamp behavior run agent-exchange-reviewer reviewRound --repo-dir ~/dev/puddleworks-desk \
+  --input request=agent-exchange-765 --input round=1 \
+  --input repo=puddle-works/agent-exchange \
+  --input commit=06a1cea81069979086d207936d5684cb3a0f5b96 \
+  --input prompt="Review the reviewRound change against issue #765. Reply with JSON: verdict and findings."
+```
+
+A passing round answers:
+
+```text
+The review round 1 of agent-exchange-765: verdict PASS, in workspaces/capture/out/capture/review-request-agent-exchange-765-round-1-commit-06a1cea81069979086d207936d5684c-<time>-verdict.md (exchange commit <id>). It names the request record workspaces/capture/out/capture/agent-exchange-765-round-1-review-request.md (exchange commit <id>), puddle-works/agent-exchange and 06a1cea81069979086d207936d5684cb3a0f5b96.
+The reviewer t9 was ended and removed.
+```
+
+The prompt is written into the record as given, so put no credentials in it. Why
+the round is a method here, why it runs one round at a time, and when it was
+built are in
+[ADR-0012](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0012-a-review-round-wraps-invokeandparse.md),
+[ADR-0013](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0013-one-review-round-per-run.md)
+and
+[ADR-0014](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0014-review-rounds-built-after-757-and-233.md).
 
 ### Create the instances
 
