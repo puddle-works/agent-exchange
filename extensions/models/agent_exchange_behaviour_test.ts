@@ -3480,7 +3480,7 @@ Deno.test("startLead without leadTemplate or leadCwd names each one and reads no
   assertEquals(one.text.includes("leadTemplate"), false);
 });
 
-Deno.test("G1: startLead's hc run is bounded at 60 s by default; invokeAndParse's at its turn's time left (M2)", async () => {
+Deno.test("G1: startLead's hc run is bounded at 10 s; invokeAndParse's at its turn's time left (M2)", async () => {
   assertEquals(hcTimeoutMs(["run", "--bg"], undefined, 60), 30_000);
   assertEquals(hcTimeoutMs(["get", "t1"], undefined, 60), 30_000);
   assertEquals(hcTimeoutMs(["wait", "t1"], undefined, 60), 90_000);
@@ -5781,4 +5781,53 @@ Deno.test("S-AC3: startTimeoutMs below 10 s or above 600 s is refused when the s
       .startTimeoutMs,
     120_000,
   );
+});
+
+Deno.test("AX777-2: only a start that runs out of time names the limit", async () => {
+  for (
+    const [run, named] of [
+      [{ code: -1, stdout: "", stderr: "hc: Signal timed out." }, true],
+      [{ code: 1, stdout: "", stderr: "server busy" }, false],
+      [{ code: 0, stdout: "not json", stderr: "" }, false],
+    ] as Array<[Out, boolean]>
+  ) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    const { hc } = leadHc({ run });
+    const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+    const answer = await startLead(
+      { number: 42 },
+      leadSettings(dir),
+      deps(dir, { hc, swamp }),
+    );
+    assertStringIncludes(answer.text, "Nothing was started", run.stderr);
+    assertEquals(
+      answer.text.includes("within 60 s (startTimeoutMs)"),
+      named,
+      run.stderr || run.stdout,
+    );
+  }
+});
+
+Deno.test("AX777-1: the README and ADR-0011 say to wait out a pending start before saying the phrase again", async () => {
+  const read = (path: string) =>
+    Deno.readTextFile(new URL(`../../${path}`, import.meta.url));
+  for (
+    const path of [
+      "README.md",
+      "docs/adr/0011-a-lead-start-may-take-60-seconds.md",
+    ]
+  ) {
+    const text = (await read(path)).replace(/\s+/g, " ");
+    // A repeat while the first start is pending can start a second lead.
+    assertEquals(
+      /saying the phrase again names the live lead and starts nothing/
+        .test(text),
+      false,
+      path,
+    );
+    assertStringIncludes(text, "can start a second lead", path);
+    assertStringIncludes(text, "are the leads alive", path);
+    assertStringIncludes(text, "(60 s unless set)", path);
+  }
 });

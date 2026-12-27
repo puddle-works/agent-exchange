@@ -599,8 +599,12 @@ leaves `items` empty.
   A value below 10000 or above 600000 is refused when the instance is created or
   edited. **A slow start can outlast the phrase.** puddlerouter waits 15 s for a
   phrase's answer, so with a start that takes longer, it may stop waiting and
-  show no answer. The lead still starts and gets its record and tab, and saying
-  the phrase again names the live lead and starts nothing
+  show no answer. If the router leaves the run going, the lead still starts and
+  gets its record and tab. **Don't say the phrase again straight away:** while
+  the first start is still waiting for Herdr, a second phrase can start a second
+  lead on the same request. First wait until the start's limit has passed (60 s
+  unless set), or ask "are the leads alive" and check that the lead is shown as
+  live. Once it is live, saying the phrase again names it and starts nothing
   ([ADR-0011](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0011-a-lead-start-may-take-60-seconds.md)).
 
   **The tab.** Once the record is committed, the lead's terminal gets its own
