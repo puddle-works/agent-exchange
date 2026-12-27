@@ -3586,7 +3586,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.27.4");
+  assertEquals(model.version, "2026.12.27.5");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -3618,7 +3618,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.27.4 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.27.5 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -3642,9 +3642,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.27.4 with its setti
     "2026.12.27.1",
     "2026.12.27.2",
     "2026.12.27.3",
+    "2026.12.27.4",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.27.4");
+  assertEquals(model.version, "2026.12.27.5");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -4734,6 +4735,9 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
   // 2026.12.27.4 adds reviewRound, not settings.
   assertEquals(upgrades[13].toVersion, "2026.12.27.4");
   assertEquals(upgrades[13].upgradeAttributes({ ...old }), old);
+  // 2026.12.27.5 shortens invokeAndParse's check-in, not settings.
+  assertEquals(upgrades[14].toVersion, "2026.12.27.5");
+  assertEquals(upgrades[14].upgradeAttributes({ ...old }), old);
 });
 
 // ------------------------------------- #233: terminals, their tabs, a recipe
@@ -5093,6 +5097,43 @@ Deno.test("AC2: a blocked status ends the turn on the first wait, which is at mo
   assertEquals(waits.length, 1);
   assert(Number(waits[0][waits[0].indexOf("--timeout") + 1]) <= 60);
   assertEquals(calls.some((c) => c[0] === "send"), false);
+});
+
+Deno.test("AC2: a blocked agent is reported within 45 s even when every hc call runs to its bound", async () => {
+  // The instance's real check-in, not a test value.
+  const dir = await exchange();
+  const waitSeconds = behaviour.deps(settings(dir)).limits.waitSeconds;
+  const bounded: Array<[string[], number]> = [];
+  const { hc } = fakeHc({
+    waits: [{ ...DONE, status: "blocked" }],
+    screen: "Do you trust the files in this folder?\n 1. Yes",
+  });
+  const timed: Exec = (args, ms) => {
+    // Each call's bound as the real hc runner applies it.
+    if (args[0] !== "run") {
+      bounded.push([args, hcTimeoutMs(args, ms, waitSeconds)]);
+    }
+    return hc(args, ms);
+  };
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {}, wallTimeoutMs: 3_600_000 },
+        settings(dir),
+        deps(dir, {
+          hc: timed,
+          limits: { waitSeconds, totalMs: 25 * 60_000 },
+        }),
+      ),
+    Error,
+    "waiting at a prompt",
+  );
+  // The agent blocks just after a wait starts and hc doesn't end the wait:
+  // the wait runs to its bound, then the screen read, kill and rm run to
+  // theirs before the turn fails.
+  assertEquals(bounded.map(([a]) => a[0]), ["wait", "read", "kill", "rm"]);
+  const worst = bounded.reduce((sum, [, ms]) => sum + ms, 0);
+  assert(worst <= 45_000, `worst case ${worst} ms`);
 });
 
 // ------------------------------------- #233 review round (AX-1 to AX-4)
