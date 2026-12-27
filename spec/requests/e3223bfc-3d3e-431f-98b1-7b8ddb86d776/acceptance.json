@@ -17,7 +17,8 @@
         "AC2: an agent stuck on the trust prompt is reported as blocked at once, not after the turn's timeout",
         "AC2: a blocked status ends the turn on the first wait, which is at most a minute",
         "AC2: a blocked agent is reported within 44 s even when every hc call runs to its bound",
-        "AC2: a blocked reviewer in a review round is reported within 47 s, with its one more hc get"
+        "AC2: a blocked reviewer in a review round is reported within 47 s, with its one more hc get",
+        "AC2: a wait cut at its bound fails the turn as an hc failure, with only kill and rm after it"
       ]
     },
     {

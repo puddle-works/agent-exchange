@@ -24,9 +24,11 @@ last Consequences bullet of ADR-0008 (Y657 a).
   its 30 s check-in, plus hc's own lag. A wait hc doesn't answer at all is cut
   at 35 s; that fails the turn as an hc failure ("hc wait failed (exit -1)"),
   not as blocked.
-- Either way, the turn then reads the screen and runs `hc kill` and `hc rm`, at
-  3 s each, before it fails: `invokeAndParse` fails a turn with a blocked agent
-  within 35 + 3 + 3 + 3 = 44 s, 16 s under a minute.
+- A `blocked` answer is followed by `hc read`, `hc kill` and `hc rm`, at 3 s
+  each, before the turn fails; a cut wait goes straight to `hc kill` and `hc rm`
+  (35 + 3 + 3 = 41 s). The worst case is a `blocked` answer just inside the
+  wait's 35 s: `invokeAndParse` fails a turn with a blocked agent within 35 +
+  3 + 3 + 3 = 44 s, 16 s under a minute.
 - `reviewRound` then runs one `hc get` (3 s) to check the reviewer is gone, so a
   blocked reviewer in a review round is reported within 47 s, 13 s under a
   minute.

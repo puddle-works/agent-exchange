@@ -5128,12 +5128,68 @@ Deno.test("AC2: a blocked agent is reported within 44 s even when every hc call 
     Error,
     "waiting at a prompt",
   );
-  // The agent blocks just after a wait starts and hc doesn't end the wait:
-  // the wait runs to its bound, then the screen read, kill and rm run to
-  // theirs before the turn fails.
+  // hc answers blocked by the check-in, at worst just inside the wait's bound
+  // (check-in + 5 s); then the screen read, kill and rm run to theirs, 3 s
+  // each, before the turn fails: 44 s at worst.
   assertEquals(bounded.map(([a]) => a[0]), ["wait", "read", "kill", "rm"]);
   const worst = bounded.reduce((sum, [, ms]) => sum + ms, 0);
   assert(worst <= 44_000, `worst case ${worst} ms`);
+});
+
+Deno.test("AC2: a wait cut at its bound fails the turn as an hc failure, with only kill and rm after it", async () => {
+  const dir = await exchange();
+  const waitSeconds = behaviour.deps(settings(dir)).limits.waitSeconds;
+  const bounded: Array<[string[], number]> = [];
+  const { hc } = fakeHc({});
+  const timed: Exec = (args, ms) => {
+    if (args[0] !== "run") {
+      bounded.push([args, hcTimeoutMs(args, ms, waitSeconds)]);
+    }
+    // exec reports a call cut at its bound as exit -1.
+    return args[0] === "wait"
+      ? Promise.resolve({ code: -1, stdout: "", stderr: "" })
+      : hc(args, ms);
+  };
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {}, wallTimeoutMs: 3_600_000 },
+        settings(dir),
+        deps(dir, {
+          hc: timed,
+          limits: { waitSeconds, totalMs: 25 * 60_000 },
+        }),
+      ),
+    Error,
+    "hc wait failed",
+  );
+  assertEquals(bounded.map(([a]) => a[0]), ["wait", "kill", "rm"]);
+  assertEquals(bounded.reduce((sum, [, ms]) => sum + ms, 0), 41_000);
+  // The docs say which calls follow each case.
+  const root = new URL("../../", import.meta.url);
+  for (
+    const file of [
+      "README.md",
+      "docs/adr/0015-a-blocked-agent-is-reported-within-44-seconds.md",
+      "docs/herdr-commands.md",
+    ]
+  ) {
+    const text = (await Deno.readTextFile(new URL(file, root))).replace(
+      /\s+/g,
+      " ",
+    );
+    assertStringIncludes(
+      text,
+      "a cut wait goes straight to `hc kill` and `hc rm`",
+      file,
+    );
+    assert(
+      !/Either way,? (the turn then reads|the screen read|`hc read`)/.test(
+        text,
+      ),
+      file,
+    );
+  }
 });
 
 Deno.test("AC2: a blocked reviewer in a review round is reported within 47 s, with its one more hc get", async () => {
