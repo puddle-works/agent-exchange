@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.27.4",
+  "reviewedAt": "2026-12-27T18:51:00Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. Request #765 (424ef4f..505f3ca) adds reviewRound and no setting. Its repo argument is the one new place a credential could enter: repoCredentials (agent_exchange.ts:2206-2218) refuses a URL with any user name before the @ (ssh:// included), a scheme-less user:password@host, and a query or fragment key naming a secret or exactly sig (SECRET_KEY :2196-2197); it runs before the one-line check (:2249-2262), and no refusal repeats the value. I re-ran the logic offline on 22 shapes (OB/ax765-y800/probe.ts): every form the README (:715-736) and ADR-0012 list is refused, and the documented gaps really pass: ?key=, a percent-encoded key (?%73ig=), a token in the path, a fullwidth at sign, and ghp_x@host with no scheme. prompt is data (:186-190) and the record and verdict carry no setting except agentTemplate. Residual low: repo is not marked data, so on an --input, --input-file or --stdin route a ${{ vault.get(...) }} in it resolves and, if the value is in an undetected shape, is committed to the exchange and returned in round.repo; this follows the package's deliberate rule that name-like arguments stay evaluated (behaviour_test:5588-5592), and no workflow or hub grant exposes reviewRound (docs/hub/grants-queue.yaml names only queue workflows). The y553 run at 505f3ca: git-history-secrets 111 commits, 0 findings; privgate-publish PASS, 0 hard words. Not run end to end, because swamp was not run in this review."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. agent_exchange.ts still has no context.logger or console call (rg at 505f3ca); every outcome is result text written by writeResult (agent_exchange.ts:3391-3407), which now also writes round (:3396, :3402). reviewRound's text (:2387-2405) names the request record and its exchange commit, the verdict, file and commit or the failure reason, and one of three reviewer states: ended and removed, still there with the hc kill and hc rm that end it, or unknown with hc's own error cut to 300 characters by oneLine. Every refusal names the argument and the rule (:2234-2270), and the repo refusals give only the kind of credential or the length, never the value. Tests RR-AC4 (behaviour_test:6449, :6474, :6485) and RR-AC5 (:6504, :6514, :6528) assert these lines."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. reviewRound throws only before anything is written (agent_exchange.ts:2234-2290), so a refused call writes no result. Once the request record is committed (:2291), every failure is caught into round.failed (:2337-2367): an invokeAndParse throw, an unparseable reply, or a verdict commit that fails (commitError). invokeAndParse's finally still kills and removes the reviewer (:2130-2133), and reviewRound then asks hc get (:2369-2374), treating exit 3 or not_found as gone and any other failure as null, never as gone. A git cat-file that git refuses (REFUSED 125) stops the round (:2283-2289); another non-zero code falls through to commitRecords, whose createNew write (:715) still refuses a record on disk. Unchanged since 2026.12.27.3: leadOn and the start timeout. Carried low AX777-6 (startTimeoutMs not re-checked at run time) is still unverified because swamp was not run."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. I ran the suite myself on a copy of the dry-run checkout, offline, with the Makefile's flags (--allow-read --allow-write --allow-run --allow-env): ok, 238 passed, 0 failed, up from 219 at 2026.12.27.3. New tests are RR-AC1 to RR-AC7 and RR (behaviour_test:6095-6611), covering record-before-reviewer, the FAIL mapping, the repeated round, committed-but-removed and git-refused records, short IDs and branch names, rounds 0 and 1.5, every credential form, the no-echo rule, unparseable replies, a reviewer that never starts, a failed verdict commit, all three reviewer states, the result schema and the docs. Earlier rounds' mutants were all caught (30 on 78fed60, 25 on c7134f2, 5 on a4c1ed7, 12 on 505f3ca, in OB/reviews/ax765*-mut). I added two of my own at 505f3ca, both caught: dropping the hc run address capture (:2324-2328) fails 4 tests, and dropping the request-record tag fails RR-AC1. fmt --check lists 10 unformatted files, all unpackaged data or spec files (the new one is spec/requests/1d2d2d86-.../specification.v1.json). Lint reports 1 problem, the existing unused n at behaviour_test:4190, also present at 424ef4f, so the earlier round's 'lint clean' was inaccurate but nothing is new. Carried lows from the 505f3ca round: L-1, the docs-secret test pattern skips https://docker:... and npm: user names (behaviour_test:6587); L-2, the description test checks 'sig' as a substring (:6327)."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. A round runs once by design (ADR-0013): a record in HEAD (agent_exchange.ts:2277-2282) or on disk (commitRecords :695-701) refuses the round before anything starts, and two concurrent runs of the same round cannot both write it, because the record is created with createNew (:715). A rerun after a failed round is therefore refused, not retried; README.md:738-742 and ADR-0012 say to run the next round number. A record commit that fails is rolled back by commitRecords (:721-733), so a retry is possible then. A verdict whose commit fails leaves no verdict and says so (:2360-2364). Not covered: a reviewer that is still running when the reviewRound call itself is killed (for example by a caller's timeout) leaves its record and possibly the terminal; invokeAndParse's finally does not run then. That is the same as invokeAndParse in 2026.12.27.3, and the record makes it visible."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. The contract change is additive: a new method reviewRound (agent_exchange.ts:3668-3681) with ReviewRoundArgsSchema (:173-191), an optional round in ResultSchema (:313) and Answer (:340), described in RESULT_DESCRIPTION (:283-286), and agentTemplate's description (:64, app-definition.json:34, README.md:352). invokeAndParse is unchanged apart from verdictOf (:1893-1896), a pure extraction with the same mapping, used by both recordVerdict (:2153) and reviewRound (:2359). No existing argument, result field or workflow changed: queue.ts and workflows/ have no diff, and the 505f3ca round's tool-chk contracts gave 10 workflows OK. The README (:687-760) matches the code in refusals, record path, result fields and messages. Unverified: README.md:756 passes --input round=1 to a plain z.number(); the published decision method already takes --input question=1 the same way (z.number().int(), :143; README.md:465), so I assumed swamp types it, but I did not run swamp."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. reviewRound adds bounded calls only: git cat-file and the record commit under GIT_TIMEOUT_MS 10 s (agent_exchange.ts:413), invokeAndParse with its own turn limit (25 min default, as before), and one hc get at LOOK_MS 3 s (:424, :2369). The wrapper deps (:2315-2331) pass the caller's bound through unchanged. invokeAndParse still removes its temp dir (:2133) and kills and removes the reviewer in finally (:2130-2132); reviewRound then confirms with hc get and reports a terminal left behind. No handle, timer or terminal is left open by the new code."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. Packaged files changed in #765: README.md, agent-exchange.app-definition.json, agent_exchange.ts and manifest.yaml (version and description). CLAUDE.md, docs/adr/0011-0014 and spec/ are not packaged (manifest.yaml additionalFiles). The y553 run at 505f3ca (OB/reviews/y553-ax765g-505f3ca.out): hidden-text clean, 84 files, set EQUAL; prose-term-lint 6 findings, the known set in unpackaged CLAUDE.md:120-123 and optional/launcher/README.md:3-5; release-fingerprint contentHash 04180e13...53ef3, version 2026.12.27.4, commit 505f3ca, clean, public. Its 'FP VERDICT MISMATCH, RC 1' line is because chk-small-offline.sh passes '-' as the expected hash and version (line 27), not a real mismatch; the dry run (OB/reviews/pre-ax765-y800.out) gave HASH OK with the same hash. I did not re-run these swamp-based gates. ADR-0012, 0013 and 0014 say 'not yet published', which is true at this head and needs a status-only commit after publish, as ADR-0011 got in 289c791. README.md:755 names a local path ~/dev/puddleworks-desk in an example; it holds no account name."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. ReviewRoundArgsSchema (agent_exchange.ts:174-191) declares request, repo, commit and prompt as plain z.string() and round as plain z.number(); the rules (name, whole number from 1, 40-character lowercase hex, one line, no credentials, non-empty prompt) are enforced in code before any write (:2234-2263) and tested in RR-AC3 (behaviour_test:6219-6366). That is looser than the package's usual form, where startLead's number is z.number().int().min(1) in the schema (:150), so a schema reader sees no limit; a standards note, not a hole. ReviewRoundSchema (:241-262) types round as int and verdict as PASS or FAIL, and test RR (:6541) checks a written result against ResultSchema. Unchanged from 2026.12.27.3: startTimeoutMs and carried low AX777-3 (z.coerce accepts ' 60000 ' and similar, all within range)."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. No resource spec changed in #765. Both agent_exchange.ts specs keep lifetime 'infinite' and garbageCollection 20 (agent_exchange.ts:3504-3505, :3511-3512), and queue.ts is unchanged (queue.ts:568-569, :575-576). reviewRound writes into the existing result resource; its request and verdict records are files committed to the exchange, not swamp data."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. #765 adds one method, reviewRound (agent_exchange.ts:3668), and removes none. Its records are create-only by design, like question, decision and receipt (ADR-0010): a round is never updated or deleted, and a failed round keeps its record while the caller runs the next number (ADR-0012 Consequences, ADR-0013). There is no separate read: the round comes back in the result resource's round, and the records are read from the exchange with git. The queue's open, claim, heartbeat, close and list are unchanged (queue.ts has no diff)."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. reviewRound checks everything before writing or starting: request name (agent_exchange.ts:2234), round (:2235-2239), full commit ID (:2240-2246), credentials then one line (:2249-2262), prompt (:2263), a reviewer template (:2264-2270), sender (:2271), and an existing record in HEAD or a git refusal (:2277-2290), with commitRecords refusing one on disk (:695-701). The reviewer check is a substring test on 'reviewer', the same test invokeAndParse uses to decide whether to commit a verdict (:1992), so the two cannot disagree. Not checked by design: that the commit exists in the repo, which is the reviewer's job. leadOn's checks are unchanged from 2026.12.27.3, and carried low AX777-6 is still unverified."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. No new writeResource name. reviewRound goes through writeResult, which writes the one 'result' instance (agent_exchange.ts:3405); invokeAndParse's 'response' (:3660) and queue.ts's 'job-<id>' and 'result-<method>' (queue.ts:526, :537) are unchanged. The reviewer's terminal keeps invokeAndParse's ax-<suffix> name (:1993). The record path is workspaces/<sender>/out/<sender>/<request>-round-<n>-review-request.md (:2272-2274), with request and sender checked by checkName, so it cannot leave the outbox."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. The one new read is git cat-file -e HEAD:<record> (agent_exchange.ts:2277), an existence check bounded at 10 s whose refusal stops the round (:2283-2289). reviewRound reads no swamp data and does not read the verdict file back: round.verdict comes from the parsed reply through verdictOf, the mapping the committed file was written with (:2356-2359), as test RR-AC1 (behaviour_test:6406) checks with the file removed after its commit. Read paths from 2026.12.27.3 (unanswered(), leadOn's Capture and git reads) are unchanged."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.4, head 505f3ca076abf659c964279d6aff098f6a287aae, content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3. manifest.yaml:3 and model.version (agent_exchange.ts:3412) are 2026.12.27.4. The upgrades run to 2026.12.27.1, .2, .3 and .4 (:3476, :3482, :3488, :3494), one entry each; the new entry returns the old settings unchanged, which is right because #765 adds no setting. queue.ts stays 2026.12.24.2 (queue.ts:547) with no diff, so it needs no entry. The last published release is 2026.12.27.3 at main 424ef4f, an ancestor of 505f3ca; this report binds content hash 04180e13064349e0d654398a5ee16fae28a52d111c6343db79bad8c678153ef3 at 505f3ca."
+    }
+  ]
+}
