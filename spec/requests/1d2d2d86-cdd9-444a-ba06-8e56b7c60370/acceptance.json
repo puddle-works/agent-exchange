@@ -49,7 +49,8 @@
     {
       "id": "AC7",
       "tests": [
-        "RR-AC7: the README and ADRs describe reviewRound and each recommended choice"
+        "RR-AC7: the README and ADRs describe reviewRound and each recommended choice",
+        "the README and docs write no name:secret@host form, which the secret-unsafe-docs rule reads as a password in a URL"
       ]
     }
   ]

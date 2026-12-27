@@ -28,14 +28,14 @@ It answers Capture request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1
   empty prompt; and an `agentTemplate` without `reviewer` in its name, since
   only a reviewer's verdict is committed.
 - A repo carries credentials (Y765 AX-27-4 a) when it is a URL with any user
-  name in its authority (`scheme://user@host`, with or without a password), when
-  it has a user name and password with no scheme (`user:password@host`, or
-  scp-style `user:password@host:path`), or when a query or fragment key names a
-  secret: any key containing `token`, `secret`, `password` or `passwd`,
-  `api_key`, `auth` (not `author`), `signature` or `credential`, in any case,
-  such as `token=`, `access_token=` and `private_token=`. An scp-style
-  `user@host:path` with no password passes; secrets in other shapes are not
-  detected.
+  name before the @ and the host, with or without a colon and a password; when
+  it has no scheme and has a user name, a colon and a password before the @ (the
+  host alone, or an scp-style host, colon and path, after it); or when a query
+  or fragment key names a secret: any key containing `token`, `secret`,
+  `password` or `passwd`, `api_key`, `auth` (not `author`), `signature` or
+  `credential`, in any case, such as `token=`, `access_token=` and
+  `private_token=`. An scp-style `user@host:path` with no password passes;
+  secrets in other shapes are not detected.
 - It commits
   `workspaces/<sender>/out/<sender>/<request>-round-<n>-review-request.md` alone
   first. The record holds the request, round, repo, commit, template, time and

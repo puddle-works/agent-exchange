@@ -715,10 +715,12 @@ exchange's last commit, so each round runs once.
 **A repo name with credentials in it is refused**, so none reach the record or
 the reviewer. These forms are caught:
 
-- a URL with a user name, with or without a password, such as
-  `https://user:password@host/path` or `https://token@host/path`;
-- a user name and password without a scheme: `user:password@host`, or scp-style
-  `user:password@host:path`;
+- a URL, such as one starting `https://`, with a user name before the @ and the
+  host, with or without a colon and a password after the user name (a token
+  given as the user name counts too);
+- a repo with no scheme that has a user name, a colon and a password before the
+  @ and the host, whether the host ends the name or an scp-style address goes on
+  with a colon and a path;
 - a query or fragment key that holds a secret, such as `token=`,
   `access_token=`, `private_token=`, `client_secret=`, `password=`, `api_key=`,
   `authorization=` or `X-Amz-Signature=`, in any case.

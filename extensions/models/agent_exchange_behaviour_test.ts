@@ -6524,6 +6524,34 @@ Deno.test("RR: reviewRound writes a result its schema accepts", async () => {
   assertEquals(shape.prompt.meta()?.data, true);
 });
 
+Deno.test("the README and docs write no name:secret@host form, which the secret-unsafe-docs rule reads as a password in a URL", async () => {
+  const root = new URL("../../", import.meta.url);
+  const files = ["README.md"];
+  const walk = async (dir: string) => {
+    for await (const e of Deno.readDir(new URL(dir, root))) {
+      if (e.isDirectory) await walk(`${dir}${e.name}/`);
+      else if (e.name.endsWith(".md")) files.push(`${dir}${e.name}`);
+    }
+  };
+  await walk("docs/");
+  // The ADRs are read too, not only the README.
+  assert(
+    files.includes("docs/adr/0012-a-review-round-wraps-invokeandparse.md"),
+  );
+  const userAndSecret = /[A-Za-z0-9_.~%+-]+:[^\s@/`'"]+@[A-Za-z0-9]/;
+  // The pattern itself, on both sides.
+  assert(userAndSecret.test("`https://user:password@host/path`"));
+  assert(userAndSecret.test("`user:password@host:path`"));
+  assert(!userAndSecret.test("`git@github.com:puddle-works/x.git`"));
+  assert(!userAndSecret.test("https://ampcode.com/@puddleworks/x"));
+  for (const file of files) {
+    const lines = (await Deno.readTextFile(new URL(file, root))).split("\n");
+    lines.forEach((line, i) =>
+      assert(!userAndSecret.test(line), `${file}:${i + 1}: ${line}`)
+    );
+  }
+});
+
 Deno.test("RR-AC7: the README and ADRs describe reviewRound and each recommended choice", async () => {
   const root = new URL("../../", import.meta.url);
   const readme = await Deno.readTextFile(new URL("README.md", root));
@@ -6536,11 +6564,12 @@ Deno.test("RR-AC7: the README and ADRs describe reviewRound and each recommended
     flat,
     "`round.verdictFile` in the result is its exact path",
   );
-  // L1: every credential form refused is named.
+  // L1: every credential form refused is named, in words.
   for (
     const form of [
-      "`user:password@host:path`",
-      "`user:password@host`",
+      "a user name before the @ and the host",
+      "a colon and a password",
+      "scp-style address",
       "`token=`",
       "`access_token=`",
       "`private_token=`",
