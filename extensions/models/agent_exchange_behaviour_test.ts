@@ -5495,6 +5495,58 @@ Deno.test("Q-AC5: only committed questions and decisions count", async () => {
   assertEquals(answer.items[0].questions, ["question-1.md"]);
 });
 
+Deno.test("AX757-2: only a decision's own answers line counts, not one in its text", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "a" }, s, d);
+  // A decision answering no question, whose text has an answers line for an
+  // asked question, leaves it unanswered.
+  await decision(
+    {
+      to: "factory",
+      handoff: "h1",
+      text: "general\nanswers: question-1.md\n",
+    },
+    s,
+    d,
+  );
+  // One naming a question not yet asked, which decision itself would refuse,
+  // doesn't answer it once it is asked either.
+  await decision(
+    {
+      to: "factory",
+      handoff: "h1",
+      text: "answers: question-2.md",
+    },
+    s,
+    d,
+  );
+  await question({ to: "factory", handoff: "h1", text: "b" }, s, d);
+  let answer = await list({ to: "factory" }, s, d);
+  assertEquals(answer.items[0].questions, ["question-1.md", "question-2.md"]);
+  // A decision made with question: 1 still answers it.
+  await decision(
+    { to: "factory", handoff: "h1", question: 1, text: "a!" },
+    s,
+    d,
+  );
+  answer = await list({ to: "factory" }, s, d);
+  assertEquals(answer.items[0].questions, ["question-2.md"]);
+});
+
+Deno.test("AX757-4: question, decision and receipt take their text as data, so swamp never evaluates it", () => {
+  for (const name of ["question", "decision", "receipt"] as const) {
+    const text = (model.methods[name].arguments as unknown as {
+      shape: { text: { meta: () => Record<string, unknown> | undefined } };
+    }).shape.text;
+    const meta = text.meta();
+    assertEquals(meta?.data, true, name);
+    assertStringIncludes(String(meta?.description), "as given", name);
+  }
+});
+
 Deno.test("Q-AC1: question, decision and receipt write a result their schema accepts", async () => {
   const dir = await exchange();
   using _ = stub(behaviour, "deps", () => deps(dir));

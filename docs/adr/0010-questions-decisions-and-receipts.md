@@ -29,15 +29,21 @@ T757-3.
   record deleted from the work tree is ever written over; the existing rule that
   a record's path must not exist backs this up.
 - Each file starts with `<kind> <n> by <sender>, <time>`. A decision that
-  answers a question adds `answers: question-<n>.md`, and that question must
-  exist. The text follows as given.
+  answers a question adds `answers: question-<n>.md` as its second line, and
+  that question must exist. The text follows as given.
+- The text is a data argument (`.meta({ data: true })`), so swamp never
+  evaluates `${{ ... }}` in it, by any input route; the record holds exactly
+  what the caller typed (AX757-4, Y716). Swamp releases before that marker
+  ignore it, so the README tells their callers to add `--literal-inputs`.
 - A handoff takes these records while it is open or claimed. One with no
   `syn.md`, or one that is closed or cancelled, is refused before anything is
   written.
 - `list` adds to each open handoff its committed questions that no committed
-  decision names. It reads `HEAD`, as `list` already does, so a file written but
-  not committed counts for neither side. A handoff with no such question is
-  listed exactly as before.
+  decision names on its second line. Only that line counts: an `answers:` line
+  inside a decision's text answers nothing, so a decision can't mark a question
+  answered, or one not yet asked, through its text (AX757-2, Y716). It reads
+  `HEAD`, as `list` already does, so a file written but not committed counts for
+  neither side. A handoff with no such question is listed exactly as before.
 - T757-3 (a): this version is built after #233 (2026.12.27.1), so one builder
   writes agent-exchange at a time.
 
@@ -50,4 +56,5 @@ T757-3.
 - `list` shows open handoffs only, as before, so questions on a claimed handoff
   are not listed; read its folder to see them.
 - The methods record what they are given and check nothing for credentials; the
-  README asks callers to put none in.
+  README asks callers to put none in. Because the text is data, a credential
+  reference in it stays a reference and is never resolved into the record.

@@ -121,9 +121,10 @@ export const CloseArgsSchema = z.object({
 });
 /** Arguments for `list`. */
 export const ListArgsSchema = z.object({ to });
+// Data, so swamp passes `${{ ... }}` in it through unevaluated (AX757-4).
 const recordText = z.string().describe(
   "What the record says, as given: it is written as is, so put no credentials in it.",
-);
+).meta({ data: true });
 /** Arguments for `question` and `receipt`. */
 export const NoteArgsSchema = z.object({ to, handoff, text: recordText });
 /** Arguments for `decision`. */
@@ -1004,7 +1005,12 @@ export async function close(
 
 /** The records an agent leaves beside a handoff's syn.md (ADR-0010). */
 type NoteKind = "question" | "decision" | "receipt";
-const ANSWERS = /^answers: question-([1-9][0-9]*)\.md$/m;
+/**
+ * A decision's answers line. `decision` writes it only as the record's second
+ * line, under its header, so only that line is read: the same words in the
+ * decision's text answer nothing (AX757-2).
+ */
+const ANSWERS = /^answers: question-([1-9][0-9]*)\.md$/;
 
 /**
  * The numbers of the `kind` files in handoff folder `path`: those on disk,
@@ -1148,7 +1154,8 @@ async function unanswered(
     const q = /^question-([1-9][0-9]*)\.md$/.exec(base);
     if (q) asked.push(Number(q[1]));
     if (/^decision-[1-9][0-9]*\.md$/.test(base)) {
-      const m = ANSWERS.exec(await git(deps, ["show", `HEAD:${file}`]));
+      const record = await git(deps, ["show", `HEAD:${file}`]);
+      const m = ANSWERS.exec(record.split("\n")[1] ?? "");
       if (m) decided.add(Number(m[1]));
     }
   }

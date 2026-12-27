@@ -128,7 +128,8 @@ The exchange is a local Git repo (`exchangeDir`). This extension writes:
   numbered from 1 for each kind. Each starts with a line saying which record it
   is, who wrote it and when, such as `question 2 by factory, <time>`; a decision
   that answers a question has a second line `answers: question-<n>.md`. Then
-  comes the text as given.
+  comes the text as given. Only that second line answers a question: the same
+  words inside a decision's text answer nothing.
 - `workspaces/<sender>/out/<sender>/outcome-spec-<id>.v<version>.json`: the
   exported spec, with every email address left out.
 - `workspaces/<sender>/out/<sender>/<tags>-<time>-verdict.md`: a reviewer's
@@ -411,9 +412,10 @@ leaves `items` empty.
   ([ADR-0006](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0006-cancel-a-handoff.md)).
 - `list(to)`: the open handoffs for `to` (a `syn.md` and no `syn-ack.md`), from
   any sender, newest first by the commit that added the `syn.md`. A handoff with
-  committed questions that no committed decision answers lists them in
-  `questions` and on its line ("…, unanswered: question-1.md, question-3.md"). A
-  handoff with none has no `questions` and its line is as before.
+  committed questions that no committed decision answers (by its second line,
+  not by anything in its text) lists them in `questions` and on its line ("…,
+  unanswered: question-1.md, question-3.md"). A handoff with none has no
+  `questions` and its line is as before.
 - `question(to, handoff, text)`, `decision(to, handoff, question?, text)` and
   `receipt(to, handoff, text)`: for agents working a handoff, in place of
   writing files by hand. Each writes the next `question-<n>.md`,
@@ -429,6 +431,11 @@ leaves `items` empty.
   handoffs both take records. The text is written as given and calls no model,
   so put no credentials in it
   ([ADR-0010](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0010-questions-decisions-and-receipts.md)).
+  `text` is data: the methods mark it so (`data: true`), and swamp then passes
+  any `${{ env.X }}` or `${{ vault.get(...) }}` in it through as those
+  characters instead of resolving them, whichever way it is given. A swamp
+  release from before that marker resolves them; there, add `--literal-inputs`
+  to these calls, which leaves every input in the call as typed.
 
   For example, a lead working `request-42-v1` asks, the owner decides, and the
   lead says it has the answer:
