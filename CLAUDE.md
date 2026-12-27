@@ -282,4 +282,14 @@ and agreed on 26 Dec 2026, specHash `3c2f000e…4ff8` (Mark's QSPEC (a), 24 Dec
 2026, and Y458 keep; see [ADR-0002](docs/adr/0002-a-work-queue-on-the-hub.md)).
 Anything in the queue beyond version 2 needs a new spec.
 
+The `terminals` and `giveTab` methods and the "are the leads alive" recipe
+(`workflow-agent-exchange-recipe-leads-alive.yaml`, `terminals` with no inputs;
+empty answer "No lead or helper terminals.") are version 1 of request
+e3223bfc-3d3e-431f-98b1-7b8ddb86d776 (Factory issue #233), whose agreed spec is
+copied in
+[`spec/requests/e3223bfc-3d3e-431f-98b1-7b8ddb86d776/specification.v1.json`](spec/requests/e3223bfc-3d3e-431f-98b1-7b8ddb86d776/specification.v1.json).
+The recipe only reads; `giveTab` is the one write and no phrase calls it (see
+[ADR-0008](docs/adr/0008-terminal-liveness-is-not-queue-liveness.md) and
+[ADR-0009](docs/adr/0009-a-tab-only-when-asked.md)).
+
 File bugs and follow-ups as GitHub issues in this repo; don't run bd.

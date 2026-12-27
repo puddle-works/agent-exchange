@@ -3,7 +3,8 @@
 A Herdr agent exchange: hand work between Capture, Factory and Herdr agents as
 handoffs committed to a Git exchange, start a factory lead on a claimed handoff,
 and, in one phrase, hand a request to factory and start a factory lead on it,
-shown in a tab of the Herdr window and told to build; and run fresh Herdr
+shown in a tab of the Herdr window and told to build; report whether each lead
+and helper terminal is live, with its request and its tab; and run fresh Herdr
 reviewers or workers whose replies are recorded there.
 
 Starting agents (`invokeAndParse`, `startLead`, `handAndStartLead`) needs Herdr:
@@ -63,6 +64,23 @@ Recipes ask for your yes before anything is written or started.
   and the answer gives the cancel command (or `allowBuilding: true` to build it
   anyway). If the Herdr window isn't open, the lead still starts and is
   recorded, and the answer gives `hc attach <terminal>` instead of a tab.
+
+- **"are the leads alive"** (or "are the leads and helpers alive"): one line per
+  Herdr terminal labelled as a lead or a helper, and per terminal a lead record
+  in the exchange still names. Each line says whether the terminal is live
+  (running an agent, not back at its shell or gone), the request and lead record
+  it belongs to, and the space and tab the Herdr window shows it in, or why it
+  has none. It only looks: it changes nothing and gives no terminal a tab. With
+  none, the answer is "No lead or helper terminals." For example:
+
+  ```text
+  t3 (lead): not live, request #43, record workspaces/factory/out/factory/request-43-v1-lead.md, no tab (the Herdr window shows it in no tab).
+  t9 (lead): live, request #42, record workspaces/factory/out/factory/request-42-v1-lead.md, tab "Puddleworks / factory-lead-42-k3x9q2".
+  t5 (helper): live, no record, no tab (the Herdr window shows it in no tab).
+  ```
+
+  To give a live terminal with no tab its own tab, ask for it by name with the
+  `giveTab` method (see [Methods](#methods)); no phrase does it.
 
 **Saying the phrase is your go-ahead to build.** Picking up the handoff moves
 the request to `building` in Capture, so the lead goes straight on into the
@@ -329,6 +347,9 @@ Every method but `invokeAndParse` writes one `result` resource:
 `{args, items, text, ranAt}`, where `items` are handoffs (`to`, `from`, `name`,
 `path`, `state`, and `number`, `title`, `spec`, `commit` when known; `startLead`
 and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
+`terminals` also writes `terminals`, one entry per terminal (`address`, `role`,
+`live`, `records`, `requests`, `tab`, and `why` when there is no tab), and
+leaves `items` empty.
 
 - `run(number)`, what the pick-up recipe calls (with 0). `number > 0`: hand that
   request to factory; its answer names "start a factory lead for #N" as the next
@@ -390,22 +411,29 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   (`hc kill`, `hc rm`). It writes a `response` resource with `parsedResponse`,
   `rawResponse`, `terminal` and `tags`. It fails if the agent is stuck at a
   dialog before its first message or waiting at a prompt, or gives no JSON reply
-  in time. An agent that reports an error fails the turn, and JSON copied from
-  the prompt is never taken as the reply, nested objects included, even when the
-  screen wraps the echo. **The turn's time limit** is `wallTimeoutMs` when the
-  caller passes it, as Capture's stand-in workflow does with its turn length,
-  else 25 minutes. `wallTimeoutMs` runs from 1 s to 1 hour (Capture sends 1 to
-  55 minutes). The clock starts before the agent does, so starting it counts,
-  and each wait is cut to the time left. The agent is ended when the limit runs
-  out, whether or not it has finished, and a reply first seen after it, in the
-  reply file or on the screen, fails the turn: no verdict is committed from it.
-  `hc run` is bounded at the time left, each `hc wait` at its own `--timeout`
-  plus 5 s, each screen read at 3 s, and when the agent is ended its `hc kill`
-  and `hc rm` get 3 s each. So a turn usually ends a few seconds late at most,
-  and no more than about 15 s late even if `hc` itself hangs. A screen read that
-  fails or runs out of time is reported as such: with no reply file, the turn
-  fails saying the screen couldn't be read, and anything else it shows reads
-  "(couldn't read the screen: …)".
+  in time. **A blocked agent is reported, not waited out.** A trust or
+  permission dialog that keeps the first message from being sent (hc's
+  `first_message.sent` is false) fails the turn as soon as `hc run` answers,
+  before any `hc wait`, with hc's reason and the last lines of the screen. An
+  agent that `hc wait` reports as `blocked` fails the turn at that wait, and
+  each wait checks in at least once a minute (60 s). It never answers the dialog
+  for the agent: attach to it with `hc attach <terminal>` to see it. An agent
+  that reports an error fails the turn, and JSON copied from the prompt is never
+  taken as the reply, nested objects included, even when the screen wraps the
+  echo. **The turn's time limit** is `wallTimeoutMs` when the caller passes it,
+  as Capture's stand-in workflow does with its turn length, else 25 minutes.
+  `wallTimeoutMs` runs from 1 s to 1 hour (Capture sends 1 to 55 minutes). The
+  clock starts before the agent does, so starting it counts, and each wait is
+  cut to the time left. The agent is ended when the limit runs out, whether or
+  not it has finished, and a reply first seen after it, in the reply file or on
+  the screen, fails the turn: no verdict is committed from it. `hc run` is
+  bounded at the time left, each `hc wait` at its own `--timeout` plus 5 s, each
+  screen read at 3 s, and when the agent is ended its `hc kill` and `hc rm` get
+  3 s each. So a turn usually ends a few seconds late at most, and no more than
+  about 15 s late even if `hc` itself hangs. A screen read that fails or runs
+  out of time is reported as such: with no reply file, the turn fails saying the
+  screen couldn't be read, and anything else it shows reads "(couldn't read the
+  screen: …)".
 
   With a reviewer template (its name holds `reviewer`) it also commits a verdict
   file. **The verdict mapping:** a reply whose `verdict` is `ready`,
@@ -505,6 +533,43 @@ and `handAndStartLead` add `terminal` and `record`) and `text` is the answer.
   and the last lines of its screen (read within 3 s), after the tab is given, so
   the dialog waits in that tab. Answer it yourself at that terminal
   (`hc attach <terminal>`): neither method answers it.
+
+- `terminals()`, what the "are the leads alive" recipe calls. It lists the
+  terminals labelled `role=lead` and `role=helper`
+  (`hc ls --json --label role=lead`, then `role=helper`) and adds each terminal
+  a lead record names (`workspaces/factory/out/factory/<handoff>-lead.md`, whose
+  first line is `terminal: <address>`); reviewer and worker terminals are left
+  out. Each is live or not live by the same rule as `startLead` (`hc get`: hc
+  shows it live and it runs a program that isn't a shell). Its tab comes from
+  one `herdr-app ls` of the open window; when the window can't be read, each
+  line says why it has no tab. Lines are ordered leads first, then helpers, by
+  address. It only reads: no exchange commit, no `herdr-app do`, no `hc` command
+  that changes a terminal. The two `hc ls` calls and the window read have 3 s
+  each and the `hc get` calls, run together, 3 s, so it stays inside
+  puddlerouter's 15 s. If `hc ls` or `hc get` fails, the answer says so and
+  reports nothing.
+- `giveTab(terminal)`: only when you ask. If terminal `<terminal>` is live and
+  no tab of the Herdr window shows it, it runs
+  `herdr-app do terminal.keep --terminal <terminal> --place tab` and reads the
+  window back, as `startLead` does, and the answer names the tab the window now
+  shows ("t9 now has its own tab in the Herdr window: …, as the window reads
+  back."). A terminal that isn't live, or that a tab already shows, is left as
+  it is and the answer ends "Nothing changed." When the window can't be read it
+  keeps nothing. When the keep works but the window doesn't list the terminal,
+  the answer says it has no tab and gives `hc attach <terminal>`. It changes
+  nothing else.
+
+  ```bash
+  swamp behavior run agent-exchange-model terminals --repo-dir ~/dev/puddleworks-desk
+  swamp behavior run agent-exchange-model giveTab --repo-dir ~/dev/puddleworks-desk \
+    --input terminal=t9
+  ```
+
+  Why terminal liveness is not the work queue's liveness, and why a tab is only
+  given on request, are in
+  [ADR-0008](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0008-terminal-liveness-is-not-queue-liveness.md)
+  and
+  [ADR-0009](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0009-a-tab-only-when-asked.md).
 
 ### Create the instances
 

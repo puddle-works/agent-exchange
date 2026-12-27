@@ -1,0 +1,46 @@
+# 0008: A terminal's "live" is not the work queue's "alive"
+
+## Status
+
+Accepted (2026-12-27). Built in agent-exchange 2026.12.27.1, not yet published.
+It answers Capture request e3223bfc-3d3e-431f-98b1-7b8ddb86d776, version 1
+(Factory issue #233).
+
+## Context
+
+- The owner checked by hand, in five sessions, whether each lead and helper was
+  still running (`hc get`), which tab showed it, and which request it was on.
+  The agreed spec asks for one read that reports each lead and helper terminal,
+  live or not, with its exchange record and its tab.
+- This package already has two ideas of a running agent. `startLead` and
+  `cancel` call a Herdr terminal live when `hc get` shows it `live` and its
+  foreground program is not a shell, so a lead back at its prompt or gone is not
+  live. The work queue (ADR-0002) records `alive` or `blocked` from a claimer's
+  own heartbeat and never looks at a terminal.
+- A terminal can be live while its queue job's heartbeat says `blocked`, and a
+  queue job can be `alive` for an agent that runs in no Herdr terminal at all.
+
+## Decision
+
+- The new `terminals` method reports terminals only, in the words "live" and
+  "not live", by the same rule `startLead` uses. It never says "alive" or
+  "blocked", which stay the queue's words for what a claimer reports.
+- It does not join terminals to queue jobs: the queue lives on a hub this method
+  doesn't read, and a heartbeat is a claim, not a check.
+- It covers terminals labelled `role=lead` or `role=helper`, plus any terminal a
+  lead record names, so a recorded lead that hc no longer has shows as not live.
+  Reviewer and worker terminals are left out: `invokeAndParse` starts and ends
+  them within one turn.
+- A terminal joins its lead records by the `terminal: <address>` first line, the
+  record `startLead` writes. Helpers have no record and say so.
+
+## Consequences
+
+- "Are the leads alive" answers from hc and the exchange alone, with no model
+  call and no write.
+- A lead the window shows in a tab but that hc reports as back at its shell is
+  "not live": the answer reflects the agent, not the pane.
+- When `hc ls` or any `hc get` fails, the answer says so and lists nothing,
+  instead of guessing which terminals are live.
+- A record naming an old terminal stays in the exchange; each run reports it as
+  not live until a new lead replaces the record.

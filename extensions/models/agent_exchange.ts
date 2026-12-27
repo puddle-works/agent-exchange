@@ -169,6 +169,26 @@ export const ItemSchema = z.object({
 /** One handoff in an answer. */
 export type Item = z.infer<typeof ItemSchema>;
 
+/** One lead or helper terminal in a terminals answer. */
+export const TerminalSchema = z.object({
+  /** The hc terminal address. */
+  address: z.string(),
+  /** Its role label; a terminal only a lead record names counts as a lead. */
+  role: z.enum(["lead", "helper"]),
+  /** Live by /lead's rule: hc shows it live, running a program, not a shell. */
+  live: z.boolean(),
+  /** The exchange's lead records naming it, relative to the exchange. */
+  records: z.array(z.string()),
+  /** The Capture request numbers of those records. */
+  requests: z.array(z.number().int()),
+  /** "<space> / <tab>" as the open Herdr window shows it, or null. */
+  tab: z.string().nullable(),
+  /** Why there is no tab to name. */
+  why: z.string().optional(),
+});
+/** One lead or helper terminal in a terminals answer. */
+export type Terminal = z.infer<typeof TerminalSchema>;
+
 /** What the result resource holds: the app spec's output. */
 const RESULT_DESCRIPTION = [
   "The handoff it opened or claimed, as text: its path in the exchange, ",
@@ -183,7 +203,10 @@ const RESULT_DESCRIPTION = [
   "handoff's path and the lead record's exchange commit; a lead already ",
   "live on it, named with its tab, with nothing started; the step that ",
   "failed and what is left; or the whenEmpty line when the request isn't ",
-  "agreed.",
+  "agreed. For terminals, one line per lead or helper terminal: live or ",
+  "not, its request and lead record, and its tab or why it has none, with ",
+  'the same in terminals; or "No lead or helper terminals.". For ',
+  "giveTab, the tab the window reads back, or why it has none.",
 ].join("");
 
 /**
@@ -198,13 +221,16 @@ const RESULT_DESCRIPTION = [
  * window is not open), the handoff's path and the lead record's exchange
  * commit; a lead already live on it, named with its tab, with nothing started;
  * the step that failed and what is left; or the whenEmpty line when the
- * request isn't agreed.
+ * request isn't agreed. For terminals, one line per lead or helper terminal,
+ * with the same in `terminals`; for giveTab, the tab read back.
  */
 export const ResultSchema = z.object({
   /** The method's own arguments: each method writes its own. */
   args: z.record(z.string(), z.unknown()),
   items: z.array(ItemSchema),
   text: z.string(),
+  /** terminals: each lead and helper terminal. */
+  terminals: z.array(TerminalSchema).optional(),
   ranAt: z.iso.datetime(),
 });
 /** One run's result, as written to the result resource. */
@@ -228,6 +254,8 @@ export type Response = z.infer<typeof ResponseSchema>;
 export interface Answer {
   items: Item[];
   text: string;
+  /** terminals: each lead and helper terminal. */
+  terminals?: Terminal[];
 }
 
 // ------------------------------------------------------------ outside calls
@@ -2138,6 +2166,17 @@ async function tabOf(
   address: string,
   timeoutMs: number,
 ): Promise<string | null> {
+  return (await windowTabs(deps, timeoutMs)).get(address) ?? null;
+}
+
+/**
+ * Every terminal the open Herdr window shows, with the "<space> / <tab>"
+ * that first holds it, from one `herdr-app ls`. Throws as tabOf does.
+ */
+async function windowTabs(
+  deps: Deps,
+  timeoutMs: number,
+): Promise<Map<string, string>> {
   const out = await deps.herdrApp(["ls"], timeoutMs);
   if (out.code !== 0) throw failed("herdr-app ls", out);
   let spaces: unknown;
@@ -2147,19 +2186,23 @@ async function tabOf(
     throw new Error("herdr-app ls did not answer in JSON");
   }
   if (!Array.isArray(spaces)) throw new Error("herdr-app ls listed no spaces");
+  const shown = new Map<string, string>();
   for (const space of spaces) {
     for (const tab of Array.isArray(space?.tabs) ? space.tabs : []) {
       const terminals = Array.isArray(tab?.terminals) ? tab.terminals : [];
-      if (
-        terminals.some((t: { terminal?: unknown }) => t?.terminal === address)
-      ) {
-        return `${oneLine(String(space.name ?? ""))} / ${
-          oneLine(String(tab.name ?? ""))
-        }`;
+      for (const t of terminals) {
+        const address = (t as { terminal?: unknown } | null)?.terminal;
+        if (typeof address !== "string" || shown.has(address)) continue;
+        shown.set(
+          address,
+          `${oneLine(String(space.name ?? ""))} / ${
+            oneLine(String(tab.name ?? ""))
+          }`,
+        );
       }
     }
   }
-  return null;
+  return shown;
 }
 
 /**
@@ -2618,6 +2661,178 @@ async function handClaimAndLead(
   }
 }
 
+// ------------------------------------------------ terminals and their tabs
+
+const NO_TERMINALS = "No lead or helper terminals.";
+/** The roles terminals reports, in its order; reviewers and workers are not. */
+const ROLES = ["lead", "helper"] as const;
+const LEAD_RECORD = /^(request-[1-9][0-9]*-v[1-9][0-9]*)-lead\.md$/;
+
+/** Each terminal the exchange's lead records name, with those records. */
+async function leadRecords(dir: string): Promise<Map<string, string[]>> {
+  const folder = outbox(RECIPIENT);
+  const names: string[] = [];
+  try {
+    for await (const entry of Deno.readDir(`${dir}/${folder}`)) {
+      if (entry.isFile && entry.name.endsWith("-lead.md")) {
+        names.push(entry.name);
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof Deno.errors.NotFound)) throw e;
+  }
+  const named = new Map<string, string[]>();
+  for (const name of names.sort()) {
+    const path = `${folder}/${name}`;
+    const first = (await Deno.readTextFile(`${dir}/${path}`)).split("\n")[0];
+    const m = RECORD_LINE.exec(first);
+    if (!m || !ADDRESS.test(m[1])) continue;
+    named.set(m[1], [...(named.get(m[1]) ?? []), path]);
+  }
+  return named;
+}
+
+/** The request number a lead record's file name carries, if any. */
+function requestOf(path: string): number | null {
+  const handoff = LEAD_RECORD.exec(path.split("/").at(-1) ?? "")?.[1];
+  const m = handoff ? REQUEST_HANDOFF.exec(handoff) : null;
+  return m ? Number(m[1]) : null;
+}
+
+/** A terminals answer's line for one terminal. */
+function terminalLine(t: Terminal): string {
+  const records = t.records.map((path) => {
+    const n = requestOf(path);
+    return `${n === null ? "" : `request #${n}, `}record ${path}`;
+  });
+  return `${t.address} (${t.role}): ${t.live ? "live" : "not live"}, ${
+    records.length ? records.join(", ") : "no record"
+  }, ${t.tab ? `tab "${t.tab}"` : `no tab (${t.why})`}.`;
+}
+
+/**
+ * Report each hc terminal labelled role=lead or role=helper, and each
+ * terminal a lead record names: live or not by /lead's rule, its lead
+ * records and their requests, and the tab the Herdr window shows it in, or
+ * why there is none. It only reads: two `hc ls` and the window at 3 s each,
+ * and each terminal's `hc get` at 3 s, run together.
+ */
+export async function terminals(
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  try {
+    const records = await leadRecords(settings.exchangeDir);
+    const roles = new Map<string, Terminal["role"]>();
+    for (const role of ROLES) {
+      for (const t of await labelled(deps, `role=${role}`)) {
+        if (!roles.has(t.address)) roles.set(t.address, role);
+      }
+    }
+    for (const address of records.keys()) {
+      if (!roles.has(address)) roles.set(address, "lead");
+    }
+    if (roles.size === 0) {
+      return { items: [], text: NO_TERMINALS, terminals: [] };
+    }
+    let shown: Map<string, string> | null = null;
+    let closed = "";
+    try {
+      shown = await windowTabs(deps, AFTER_START_MS);
+    } catch (e) {
+      closed = `the Herdr window couldn't be read: ${
+        oneLine(e instanceof Error ? e.message : String(e))
+      }`;
+    }
+    const order = [...roles].sort(([a, ra], [b, rb]) =>
+      ROLES.indexOf(ra) - ROLES.indexOf(rb) || (a < b ? -1 : a > b ? 1 : 0)
+    );
+    const rows = await Promise.all(
+      order.map(async ([address, role]): Promise<Terminal> => {
+        const paths = records.get(address) ?? [];
+        const tab = shown?.get(address) ?? null;
+        return {
+          address,
+          role,
+          live: await isLive(deps, address),
+          records: paths,
+          requests: paths.map(requestOf).filter((n) => n !== null),
+          tab,
+          ...(tab ? {} : {
+            why: shown ? "the Herdr window shows it in no tab" : closed,
+          }),
+        };
+      }),
+    );
+    return {
+      items: [],
+      text: rows.map(terminalLine).join("\n"),
+      terminals: rows,
+    };
+  } catch (e) {
+    return {
+      items: [],
+      text: `Couldn't report the lead and helper terminals: ${
+        e instanceof Error ? e.message : String(e)
+      }`,
+      terminals: [],
+    };
+  }
+}
+
+export const GiveTabArgsSchema = z.object({
+  terminal: z.string().regex(ADDRESS).describe(
+    "The hc terminal address to give its own tab, such as t9.",
+  ),
+});
+
+/**
+ * Give one live terminal that no tab of the Herdr window shows its own tab
+ * (`herdr-app do terminal.keep`), and read the window back to name it. A
+ * terminal that isn't live, or that a tab already shows, is left as it is.
+ * It changes nothing else.
+ */
+export async function giveTab(
+  args: z.infer<typeof GiveTabArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  const address = GiveTabArgsSchema.parse(args).terminal;
+  const say = (text: string): Answer => ({ items: [], text });
+  const unchanged = "Nothing changed.";
+  try {
+    if (!(await isLive(deps, address))) {
+      return say(`${address} is not live, so it gets no tab. ${unchanged}`);
+    }
+  } catch (e) {
+    if (e instanceof Refused) return say(e.message);
+    throw e;
+  }
+  let tab: string | undefined;
+  try {
+    tab = (await windowTabs(deps, AFTER_START_MS)).get(address);
+  } catch (e) {
+    return say(
+      `The Herdr window couldn't be read (${
+        oneLine(e instanceof Error ? e.message : String(e))
+      }), so ${address} gets no tab. ${unchanged}`,
+    );
+  }
+  if (tab) {
+    return say(
+      `${address} is already in the Herdr window, tab "${tab}". ${unchanged}`,
+    );
+  }
+  const place = await showInTab(deps, address, false);
+  return say(
+    place.tab
+      ? `${address} now has its own tab in the Herdr window: "${place.tab}", as the window reads back.`
+      : `${address} has no tab: ${
+        oneLine(place.why ?? "")
+      }. Attach to it: hc attach ${address}.`,
+  );
+}
+
 // ------------------------------------------------------------------ model
 
 /** What the methods call. Tests swap these to check the wiring. */
@@ -2631,6 +2846,8 @@ export const behaviour = {
   invokeAndParse,
   startLead,
   handAndStartLead,
+  terminals,
+  giveTab,
   deps: realDeps,
   suffix,
 };
@@ -2650,8 +2867,14 @@ async function writeResult(
   args: Record<string, unknown>,
   answer: Promise<Answer>,
 ) {
-  const { items, text } = await answer;
-  const result: Result = { args, items, text, ranAt: new Date().toISOString() };
+  const { items, text, terminals } = await answer;
+  const result: Result = {
+    args,
+    items,
+    text,
+    ...(terminals ? { terminals } : {}),
+    ranAt: new Date().toISOString(),
+  };
   const handle = await context.writeResource("result", "result", result);
   return { dataHandles: [handle] };
 }
@@ -2659,7 +2882,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.26.1",
+  version: "2026.12.27.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -2720,6 +2943,12 @@ export const model = {
       toVersion: "2026.12.26.1",
       description:
         "Pick-up and handAndStartLead move a just-claimed, agreed request to building with Capture's start_building, and the go-ahead accepts a building request. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.27.1",
+      description:
+        "Add terminals, which reports each lead and helper terminal as live or not with its lead record and tab, and giveTab, which gives one live terminal its own tab when asked. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -2817,6 +3046,23 @@ export const model = {
           args,
           behaviour.handAndStartLead(args, context.globalArgs),
         ),
+    },
+    terminals: {
+      description:
+        'Report each hc terminal labelled role=lead or role=helper, and each terminal a lead record names: live or not live (hc shows it live, running a program that is not a shell), its lead records and requests, and the space and tab the Herdr window shows it in, or why there is none. Read only; reviewers and workers are left out. With none, says "No lead or helper terminals."',
+      arguments: z.object({}),
+      execute: (args: Record<string, never>, context: MethodContext) =>
+        writeResult(context, args, behaviour.terminals(context.globalArgs)),
+    },
+    giveTab: {
+      description:
+        "Only when asked: give one live hc terminal that no tab of the Herdr window shows its own tab (herdr-app terminal.keep), and read the window back to name it. A terminal that isn't live or is already shown is left as it is. Changes nothing else.",
+      arguments: GiveTabArgsSchema,
+      execute: (
+        args: z.infer<typeof GiveTabArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(context, args, behaviour.giveTab(args, context.globalArgs)),
     },
     invokeAndParse: {
       description:

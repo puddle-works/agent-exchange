@@ -22,6 +22,7 @@ import {
   close,
   type Deps,
   type Exec,
+  giveTab,
   type GlobalArgs,
   GlobalArgsSchema,
   handAndStartLead,
@@ -36,6 +37,7 @@ import {
   ResultSchema,
   run,
   startLead,
+  terminals,
 } from "./agent_exchange.ts";
 
 const WHEN_EMPTY =
@@ -3580,7 +3582,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.26.1");
+  assertEquals(model.version, "2026.12.27.1");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -3612,7 +3614,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.26.1 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.27.1 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -3632,9 +3634,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.26.1 with its setti
     "2026.12.24.1",
     "2026.12.24.2",
     "2026.12.24.3",
+    "2026.12.26.1",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.26.1");
+  assertEquals(model.version, "2026.12.27.1");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -4708,4 +4711,361 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
   // 2026.12.26.1 moves a picked-up request to building, not the settings.
   assertEquals(upgrades[9].toVersion, "2026.12.26.1");
   assertEquals(upgrades[9].upgradeAttributes({ ...old }), old);
+  // 2026.12.27.1 adds terminals and giveTab, not settings.
+  assertEquals(upgrades[10].toVersion, "2026.12.27.1");
+  assertEquals(upgrades[10].upgradeAttributes({ ...old }), old);
+});
+
+// ------------------------------------- #233: terminals, their tabs, a recipe
+
+/** An hc whose ls lists these terminals by role, and whose get shows argv. */
+function terminalsHc(
+  byRole: Record<string, string[]>,
+  running: Record<string, string[] | null>,
+) {
+  const calls: string[][] = [];
+  const hc: Exec = (args) => {
+    calls.push(args);
+    if (args[0] === "ls") {
+      const role = /^role=(.+)$/.exec(args[3] ?? "")?.[1] ?? "";
+      const listed = (byRole[role] ?? []).map((a) => lsEntry(a, `name-${a}`));
+      return Promise.resolve(ok({ hidden_finished: 0, terminals: listed }));
+    }
+    if (args[0] === "get") {
+      const a = args[1];
+      return Promise.resolve(
+        a in running ? terminalAt(a, running[a]) : NOT_FOUND,
+      );
+    }
+    return Promise.resolve({ code: 1, stdout: "", stderr: "unexpected" });
+  };
+  return { hc, calls };
+}
+
+const LEADS_ALIVE = "workflow-agent-exchange-recipe-leads-alive.yaml";
+const NO_TERMINALS = "No lead or helper terminals.";
+const CLAUDE = ["/usr/local/bin/claude"];
+
+/** Two lead records: #42 v1 names t9, #43 v1 names t3. */
+async function twoRecords(dir: string) {
+  await handWritten(
+    dir,
+    RECORD(42, 1),
+    "terminal: t9\nclaude-lead lead started by startLead\n",
+  );
+  await handWritten(
+    dir,
+    RECORD(43, 1),
+    "terminal: t3\nclaude-lead lead started by startLead\n",
+  );
+}
+
+Deno.test("AC1/AC3: each lead and helper terminal is reported live or not, with its record and its tab", async () => {
+  const dir = await exchange();
+  await twoRecords(dir);
+  const before = await head(dir);
+  // t9: a live lead with a record. t7: a lead back at its shell, no record.
+  // t3: a recorded lead hc no longer has. t5: a live helper.
+  const { hc, calls } = terminalsHc(
+    { lead: ["t9", "t7"], helper: ["t5"] },
+    { t9: CLAUDE, t7: ["-zsh"], t5: CLAUDE },
+  );
+  const herdr = fakeHerdr({ ls: [windowShowing("t9")] });
+  const answer = await terminals(
+    settings(dir),
+    deps(dir, { hc, herdrApp: herdr.herdrApp }),
+  );
+  const NONE = "no tab (the Herdr window shows it in no tab)";
+  assertEquals(answer.text.split("\n"), [
+    `t3 (lead): not live, request #43, record ${RECORD(43, 1)}, ${NONE}.`,
+    `t7 (lead): not live, no record, ${NONE}.`,
+    `t9 (lead): live, request #42, record ${RECORD(42, 1)}, tab "${TAB}".`,
+    `t5 (helper): live, no record, ${NONE}.`,
+  ]);
+  assertEquals(answer.terminals?.map((t) => [t.address, t.role, t.live]), [
+    ["t3", "lead", false],
+    ["t7", "lead", false],
+    ["t9", "lead", true],
+    ["t5", "helper", true],
+  ]);
+  const t9 = answer.terminals!.find((t) => t.address === "t9")!;
+  assertEquals(t9.records, [RECORD(42, 1)]);
+  assertEquals(t9.requests, [42]);
+  assertEquals(t9.tab, TAB);
+  // Read only: two hc ls, one hc get each, one window read, no exchange change.
+  assertEquals(
+    calls.filter((c) => c[0] === "ls").map((c) => c.slice(1)),
+    [["--json", "--label", "role=lead"], ["--json", "--label", "role=helper"]],
+  );
+  assertEquals(calls.filter((c) => c[0] !== "ls" && c[0] !== "get"), []);
+  assertEquals(
+    calls.filter((c) => c[0] === "get").map((c) => c[1]).sort(),
+    ["t3", "t5", "t7", "t9"],
+  );
+  assertEquals(herdr.calls, [["ls"]]);
+  assertEquals(await head(dir), before);
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("AC3: with the Herdr window closed every terminal has no tab, and says why", async () => {
+  const dir = await exchange();
+  const { hc } = terminalsHc({ lead: ["t9"], helper: ["t5"] }, {
+    t9: CLAUDE,
+    t5: null,
+  });
+  const answer = await terminals(settings(dir), deps(dir, { hc }));
+  const lines = answer.text.split("\n");
+  assertEquals(lines.length, 2);
+  assertMatch(
+    lines[0],
+    /^t9 \(lead\): live, no record, no tab \(the Herdr window couldn't be read: .*not open.*\)\.$/,
+  );
+  assertMatch(
+    lines[1],
+    /^t5 \(helper\): not live, no record, no tab \(the Herdr window couldn't be read: /,
+  );
+  for (const t of answer.terminals!) {
+    assertEquals(t.tab, null);
+    assertStringIncludes(t.why ?? "", "not open");
+  }
+});
+
+Deno.test("AC5: with no lead or helper terminal the answer is the whenEmpty line exactly", async () => {
+  const dir = await exchange();
+  const { hc } = terminalsHc({}, {});
+  const answer = await terminals(
+    settings(dir),
+    deps(dir, { hc, herdrApp: fakeHerdr().herdrApp }),
+  );
+  assertEquals(answer.text, NO_TERMINALS);
+  assertEquals(answer.terminals, []);
+});
+
+Deno.test("AC1: an hc ls that fails is reported, and nothing is changed", async () => {
+  const dir = await exchange();
+  const hc: Exec = () =>
+    Promise.resolve({ code: 2, stdout: "", stderr: "hc: server down" });
+  const answer = await terminals(settings(dir), deps(dir, { hc }));
+  assertStringIncludes(answer.text, "server down");
+  assertEquals(answer.terminals, []);
+});
+
+Deno.test("AC4: asked, a live terminal with no tab gets one, and the read-back names it", async () => {
+  const dir = await exchange();
+  const { hc } = terminalsHc({}, { t9: CLAUDE });
+  const herdr = fakeHerdr({ ls: [windowShowing(), windowShowing("t9")] });
+  const answer = await giveTab(
+    { terminal: "t9" },
+    settings(dir),
+    deps(dir, { hc, herdrApp: herdr.herdrApp }),
+  );
+  assertEquals(herdr.calls, [["ls"], KEEP("t9"), ["ls"]]);
+  assertEquals(
+    answer.text,
+    `t9 now has its own tab in the Herdr window: "${TAB}", as the window reads back.`,
+  );
+});
+
+Deno.test("AC4: a terminal that isn't live, or is already shown, is left as it is", async () => {
+  const dir = await exchange();
+  for (
+    const [running, shown, expected] of [
+      [
+        ["-zsh"],
+        windowShowing(),
+        "t9 is not live, so it gets no tab. Nothing changed.",
+      ],
+      [
+        null,
+        windowShowing(),
+        "t9 is not live, so it gets no tab. Nothing changed.",
+      ],
+      [
+        CLAUDE,
+        windowShowing("t9"),
+        `t9 is already in the Herdr window, tab "${TAB}". Nothing changed.`,
+      ],
+    ] as Array<[string[] | null, Out, string]>
+  ) {
+    const { hc } = terminalsHc({}, { t9: running });
+    const herdr = fakeHerdr({ ls: [shown] });
+    const answer = await giveTab(
+      { terminal: "t9" },
+      settings(dir),
+      deps(dir, { hc, herdrApp: herdr.herdrApp }),
+    );
+    assertEquals(answer.text, expected);
+    assertEquals(herdr.calls.some((c) => c[0] === "do"), false, expected);
+  }
+  // A terminal hc doesn't have at all.
+  const { hc } = terminalsHc({}, {});
+  const herdr = fakeHerdr();
+  const gone = await giveTab(
+    { terminal: "t4" },
+    settings(dir),
+    deps(dir, { hc, herdrApp: herdr.herdrApp }),
+  );
+  assertEquals(
+    gone.text,
+    "t4 is not live, so it gets no tab. Nothing changed.",
+  );
+  assertEquals(herdr.calls, []);
+});
+
+Deno.test("AC4: a keep the read-back doesn't show is not reported as a tab", async () => {
+  const dir = await exchange();
+  const { hc } = terminalsHc({}, { t9: CLAUDE });
+  const herdr = fakeHerdr({ ls: [windowShowing()] });
+  const answer = await giveTab(
+    { terminal: "t9" },
+    settings(dir),
+    deps(dir, { hc, herdrApp: herdr.herdrApp, sleep: () => Promise.resolve() }),
+  );
+  assertEquals(herdr.calls.filter((c) => c[0] === "do"), [KEEP("t9")]);
+  assertStringIncludes(answer.text, "t9 has no tab");
+  assertStringIncludes(answer.text, "doesn't list it yet");
+  assertStringIncludes(answer.text, "hc attach t9");
+  // With the window closed, nothing is kept.
+  const closed = await giveTab(
+    { terminal: "t9" },
+    settings(dir),
+    deps(dir, { hc }),
+  );
+  assertStringIncludes(closed.text, "couldn't be read");
+  assertStringIncludes(closed.text, "Nothing changed.");
+});
+
+Deno.test("AC4: giveTab takes only a terminal address", () => {
+  const args = model.methods.giveTab.arguments;
+  assertEquals(args.safeParse({ terminal: "t9" }).success, true);
+  assertEquals(args.safeParse({ terminal: "--all" }).success, false);
+  assertEquals(args.safeParse({ terminal: "a b" }).success, false);
+  assertEquals(args.safeParse({}).success, false);
+});
+
+Deno.test("AC5: 'are the leads alive' reaches only the leads-alive recipe, which reports and never gives a tab", async () => {
+  const recipes = await Promise.all(
+    [...RECIPES, START_LEAD, LEADS_ALIVE].map(recipe),
+  );
+  const reach = (phrase: string) =>
+    recipes.filter((r) =>
+      new RegExp(`^(?:${r.tag.pattern})$`, "i").test(phrase)
+    ).map((r) => r.file);
+  for (
+    const phrase of [
+      "are the leads alive",
+      "Are the leads alive?",
+      "are the leads and helpers alive",
+    ]
+  ) {
+    assertEquals(reach(phrase), [LEADS_ALIVE], phrase);
+  }
+  for (const phrase of ["are the leads dead", "is the lead alive now"]) {
+    assertEquals(reach(phrase), [], phrase);
+  }
+  assertEquals(reach("hand #42 to factory"), [RECIPES[0]]);
+  assertEquals(reach("pick up the last thing from capture"), [RECIPES[1]]);
+  assertEquals(reach("start a factory lead for #42"), [START_LEAD]);
+
+  const r = recipes.at(-1)!;
+  assertEquals(r.steps.map((s) => s.task.methodName), ["terminals"]);
+  assertEquals(r.steps[0].task.modelIdOrName, "agent-exchange-model");
+  assertEquals(r.tag.id, "agent-exchange-leads-alive");
+  assertEquals(r.tag.extension, "@puddleworks/agent-exchange");
+  assertEquals(r.tag.dataName, "result");
+  assertEquals(r.tag.template, "{text}");
+  assertEquals(r.tag.inputs, {});
+  assertEquals(r.tag.empty, NO_TERMINALS);
+  assertStringIncludes(
+    r.tag.source.url,
+    "e3223bfc-3d3e-431f-98b1-7b8ddb86d776",
+  );
+  assertEquals(r.tag.source.version, 1);
+  assert(r.wf.tags.maxReruns);
+  assert(r.wf.tags.maxWallClock);
+  const manifest = parse(
+    await Deno.readTextFile(new URL("../../manifest.yaml", import.meta.url)),
+  ) as { workflows: string[] };
+  assert(manifest.workflows.includes(LEADS_ALIVE));
+});
+
+Deno.test("AC1/AC4: terminals and giveTab write a result their schema accepts", async () => {
+  const dir = await exchange();
+  await twoRecords(dir);
+  const { hc } = terminalsHc({ lead: ["t9"] }, { t9: CLAUDE });
+  using _ = stub(
+    behaviour,
+    "deps",
+    () => deps(dir, { hc, herdrApp: fakeHerdr().herdrApp }),
+  );
+  for (
+    const [name, input] of [
+      ["terminals", {}],
+      ["giveTab", { terminal: "t9" }],
+    ] as Array<[keyof typeof model.methods, Record<string, unknown>]>
+  ) {
+    const method = model.methods[name] as unknown as {
+      arguments: { parse: (v: unknown) => Record<string, unknown> };
+      execute: (a: unknown, c: unknown) => Promise<{ dataHandles: unknown[] }>;
+    };
+    let written: Record<string, unknown> = {};
+    await method.execute(method.arguments.parse(input), {
+      globalArgs: settings(dir),
+      writeResource: (_s: string, n: string, d: Record<string, unknown>) => {
+        written = d;
+        return Promise.resolve({ name: n });
+      },
+    });
+    assertEquals(ResultSchema.safeParse(written).success, true, name);
+    assertEquals(written.args, input, name);
+    assertEquals(typeof written.text, "string", name);
+  }
+});
+
+Deno.test("AC2: an agent stuck on the trust prompt is reported as blocked at once, not after the turn's timeout", async () => {
+  const dir = await exchange();
+  const { hc, calls } = fakeHc({
+    run: { address: "t9", first_message: { sent: false, reason: "dialog" } },
+    screen: "Do you trust the files in this folder?\n> 1. Yes\n  2. No",
+  });
+  const started = Date.now();
+  const err = await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {}, wallTimeoutMs: 3_600_000 },
+        settings(dir),
+        deps(dir, { hc, limits: { waitSeconds: 60, totalMs: 25 * 60_000 } }),
+      ),
+    Error,
+  );
+  assert(Date.now() - started < 60_000);
+  assertStringIncludes(
+    err.message,
+    "waiting at a dialog before its first message",
+  );
+  assertStringIncludes(err.message, "trust the files");
+  // It never waits on the agent, and it never answers the dialog.
+  assertEquals(verbs(calls), ["run", "read", "kill", "rm"]);
+});
+
+Deno.test("AC2: a blocked status ends the turn on the first wait, which is at most a minute", async () => {
+  const dir = await exchange();
+  const { hc, calls } = fakeHc({
+    waits: [{ ...DONE, status: "blocked" }, CHECK_IN],
+    screen: "Do you trust the files in this folder?\n 1. Yes",
+  });
+  await assertRejects(
+    () =>
+      invokeAndParse(
+        { prompt: "p", tags: {}, wallTimeoutMs: 3_600_000 },
+        settings(dir),
+        deps(dir, { hc, limits: { waitSeconds: 60, totalMs: 25 * 60_000 } }),
+      ),
+    Error,
+    "waiting at a prompt",
+  );
+  const waits = calls.filter((c) => c[0] === "wait");
+  assertEquals(waits.length, 1);
+  assert(Number(waits[0][waits[0].indexOf("--timeout") + 1]) <= 60);
+  assertEquals(calls.some((c) => c[0] === "send"), false);
 });

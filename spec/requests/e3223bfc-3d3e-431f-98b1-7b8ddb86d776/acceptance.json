@@ -1,0 +1,43 @@
+{
+  "criteria": [
+    {
+      "id": "AC1",
+      "tests": [
+        "AC1/AC3: each lead and helper terminal is reported live or not, with its record and its tab",
+        "AC1: an hc ls that fails is reported, and nothing is changed",
+        "AC1/AC4: terminals and giveTab write a result their schema accepts"
+      ]
+    },
+    {
+      "id": "AC2",
+      "tests": [
+        "AC2: an agent stuck on the trust prompt is reported as blocked at once, not after the turn's timeout",
+        "AC2: a blocked status ends the turn on the first wait, which is at most a minute"
+      ]
+    },
+    {
+      "id": "AC3",
+      "tests": [
+        "AC1/AC3: each lead and helper terminal is reported live or not, with its record and its tab",
+        "AC3: with the Herdr window closed every terminal has no tab, and says why"
+      ]
+    },
+    {
+      "id": "AC4",
+      "tests": [
+        "AC4: asked, a live terminal with no tab gets one, and the read-back names it",
+        "AC4: a terminal that isn't live, or is already shown, is left as it is",
+        "AC4: a keep the read-back doesn't show is not reported as a tab",
+        "AC4: giveTab takes only a terminal address",
+        "AC1/AC4: terminals and giveTab write a result their schema accepts"
+      ]
+    },
+    {
+      "id": "AC5",
+      "tests": [
+        "AC5: 'are the leads alive' reaches only the leads-alive recipe, which reports and never gives a tab",
+        "AC5: with no lead or helper terminal the answer is the whenEmpty line exactly"
+      ]
+    }
+  ]
+}

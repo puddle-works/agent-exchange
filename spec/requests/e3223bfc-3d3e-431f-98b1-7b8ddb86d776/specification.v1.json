@@ -1,0 +1,66 @@
+{
+  "kind": "app",
+  "problemStatement": "@puddleworks/agent-exchange (#228) can start a Herdr template agent, wait for its JSON reply and end it. Around that, I still check by hand whether leads and helpers are alive (hc get), whether a new agent is stuck on a first-run dialog such as the trust prompt, and which Herdr tab shows each terminal, giving pane-less leads a tab. Five sessions did this.",
+  "desiredOutcome": "A new version of @puddleworks/agent-exchange that reports, for each hc terminal labelled lead or helper, whether it is live by the liveness rule and which space and tab shows it; detects an agent stuck on a blocking first message (such as the trust prompt) when it starts one and reports it instead of waiting out the timeout; and, only when asked, gives a live pane-less terminal a tab. A recipe answers \"are the leads alive\" without calling a model.",
+  "scope": {
+    "in": [
+      "Liveness of each lead and helper terminal, joined with the exchange's lead records",
+      "The space and tab each terminal shows in",
+      "Detecting a blocking first message when invokeAndParse starts an agent",
+      "Only when asked: giving a live pane-less terminal a tab"
+    ],
+    "out": [
+      "Starting or messaging agents beyond what agent-exchange already does",
+      "Answering a blocking dialog on the agent's behalf"
+    ]
+  },
+  "constraints": [
+    "Never answers a trust or permission dialog for the agent",
+    "Changes nothing except, when asked, a terminal's tab",
+    "Answered without calling any model"
+  ],
+  "assumptions": [
+    "hc and herdr-app are on this machine"
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC1",
+      "text": "Each lead and helper terminal is reported live or not live, with its exchange record"
+    },
+    {
+      "id": "AC2",
+      "text": "An agent stuck on the trust prompt is reported as blocked within a minute, not after the full timeout"
+    },
+    {
+      "id": "AC3",
+      "text": "Each terminal's space and tab are reported, or none"
+    },
+    {
+      "id": "AC4",
+      "text": "When asked, a live pane-less terminal gets a tab, and the read-back shows it"
+    },
+    {
+      "id": "AC5",
+      "text": "Asked \"are the leads alive\", it answers one line per lead"
+    }
+  ],
+  "recipe": {
+    "examples": [
+      {
+        "phrase": "are the leads alive",
+        "answer": "One line per lead or helper terminal: live or not, its request and its tab."
+      }
+    ],
+    "pieces": [],
+    "whenEmpty": "No lead or helper terminals.",
+    "candidateExtensions": []
+  },
+  "effects": {
+    "kind": "write",
+    "changes": [
+      "Only when asked: gives a live pane-less hc terminal a tab in the Herdr window"
+    ]
+  },
+  "risk": "low",
+  "complexity": "small"
+}

@@ -1,0 +1,24 @@
+id: 0528c59c-5023-4d5c-874a-278f3604e971
+name: "@puddleworks/agent-exchange-recipe-leads-alive"
+description: >-
+  Are the leads alive: one line per Herdr terminal labelled lead or helper,
+  and per terminal a lead record names, saying whether it is live, its request
+  and lead record, and the space and tab the Herdr window shows it in. It only
+  reads; it never gives a terminal a tab (giveTab does that, only when asked)
+  and never calls a model. The puddlerouterRecipe tag is the recipe puddlerouter
+  reads: the phrasing it matches (a regex that must match the whole turn), the
+  data to show and how. It calls the same method as this workflow's one step.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+  puddlerouterRecipe: '{"id":"agent-exchange-leads-alive","extension":"@puddleworks/agent-exchange","pattern":"^are the leads(?: and helpers)? alive(?: ?[?.!]+)?$","dataName":"result","inputs":{},"template":"{text}","empty":"No lead or helper terminals.","source":{"url":"http://127.0.0.1:3002/requests/e3223bfc-3d3e-431f-98b1-7b8ddb86d776","version":1}}'
+jobs:
+  - name: main
+    steps:
+      - name: terminals
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: terminals
+          inputs: {}
