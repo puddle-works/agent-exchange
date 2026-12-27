@@ -557,9 +557,10 @@ leaves `items` empty.
   `hc kill` and `hc rm` when a lead is ended 3 s each. The bound stops the
   program it starts; if `hc` is a wrapper script, a process it started itself
   can outlive the bound. So a slow `hc`, swamp or herdr-app can still push one
-  phrase past 15 s. Nothing unsafe follows: a cut before `hc run` has started
-  nothing, and a lead cut after it carries the handoff label, so the next phrase
-  finds it
+  phrase past 15 s. A cut before `hc run` has started nothing, and a lead cut
+  after it carries the handoff label, so a later phrase finds it once it is
+  live; until then a repeat can start a second lead (see "How long a start may
+  take")
   ([ADR-0003](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0003-startlead-bounds-and-record-cleanup.md)).
 
   **How long a start may take.** Herdr is sometimes slow to confirm that a lead

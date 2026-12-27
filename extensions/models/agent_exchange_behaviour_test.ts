@@ -3480,7 +3480,7 @@ Deno.test("startLead without leadTemplate or leadCwd names each one and reads no
   assertEquals(one.text.includes("leadTemplate"), false);
 });
 
-Deno.test("G1: startLead's hc run is bounded at 10 s; invokeAndParse's at its turn's time left (M2)", async () => {
+Deno.test("G1: hcTimeoutMs passes a caller's bound through; invokeAndParse's run is bounded at its turn's time left (M2)", async () => {
   assertEquals(hcTimeoutMs(["run", "--bg"], undefined, 60), 30_000);
   assertEquals(hcTimeoutMs(["get", "t1"], undefined, 60), 30_000);
   assertEquals(hcTimeoutMs(["wait", "t1"], undefined, 60), 90_000);
@@ -5735,4 +5735,39 @@ Deno.test("AX777-1: the README and ADR-0011 say to wait out a pending start befo
     assertStringIncludes(text, "are the leads alive", path);
     assertStringIncludes(text, "(60 s unless set)", path);
   }
+  const norm = async (path: string) => (await read(path)).replace(/\s+/g, " ");
+  // AX777R2-3: the README's guidance, sentence by sentence.
+  const readme = await norm("README.md");
+  for (
+    const sentence of [
+      "**Don't say the phrase again straight away:** while the first start is still waiting for Herdr, a second phrase can start a second lead on the same request.",
+      `First wait until the start's limit has passed (60 s unless set), or ask "are the leads alive" and check that the lead is shown as live.`,
+      "Once it is live, saying the phrase again names it and starts nothing",
+    ]
+  ) {
+    assertStringIncludes(readme, sentence);
+  }
+  // AX777R2-1: "How long a phrase takes" no longer promises the next phrase
+  // finds a pending lead.
+  const phrase = readme.slice(
+    readme.indexOf("**How long a phrase takes.**"),
+    readme.indexOf("**How long a start may take.**"),
+  );
+  assert(phrase.length > 0);
+  assertEquals(phrase.includes("so the next phrase finds it"), false);
+  assertStringIncludes(
+    phrase,
+    `so a later phrase finds it once it is live; until then a repeat can start a second lead (see "How long a start may take")`,
+  );
+  // ADR-0011's Consequences: the old line is gone, the new one is there.
+  const adr = await norm("docs/adr/0011-a-lead-start-may-take-60-seconds.md");
+  const consequences = adr.slice(adr.indexOf("## Consequences"));
+  assertEquals(
+    consequences.includes("learns of the lead by saying the phrase again or"),
+    false,
+  );
+  assertStringIncludes(
+    consequences,
+    `learns of the lead with "are the leads alive", or by saying the phrase again once the start's limit has passed. A repeat while the start is pending can start a second lead;`,
+  );
 });

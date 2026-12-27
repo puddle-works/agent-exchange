@@ -2657,8 +2657,9 @@ async function leadOn(
       ? "it did not answer in JSON"
       : (ran.stderr || ran.stdout).trim().slice(0, 300) ||
         `exit ${ran.code}`;
-    // Only a start cut by its bound names the limit; raising it can't help
-    // a start hc refused at once.
+    // A start cut by its bound (or hc not starting at all, which exec also
+    // reports as -1) names the limit; raising it can't help a start hc
+    // refused at once.
     const within = ran.code === -1
       ? ` within ${startLimit / 1000} s (startTimeoutMs)`
       : "";
