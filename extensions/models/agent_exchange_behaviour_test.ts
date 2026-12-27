@@ -6263,6 +6263,8 @@ Deno.test("RR-AC3: a short commit ID, a branch name or a bad input is refused an
       { repo: "https://github.com/puddle-works/x?a=1;X-Amz-Signature=abc" },
       "credentials",
     ],
+    [{ repo: "https://h.example/x?sv=1&sig=abc" }, "credentials"],
+    [{ repo: "ssh://git@github.com/puddle-works/x.git" }, "credentials"],
     [{ prompt: "  " }, "prompt"],
   ];
   for (const [over, why] of cases) {
@@ -6293,6 +6295,48 @@ Deno.test("RR-AC3: a short commit ID, a branch name or a bad input is refused an
   );
   assertEquals(calls, []);
   assertEquals(await count(dir), 1);
+});
+
+Deno.test("RR-AC3: a refused repo's error never repeats its secret, even with a control character in it", async () => {
+  const cases: Array<[string, string]> = [
+    // Caught as credentials, though it also ends in a newline.
+    ["https://bot:t0ken@github.com/puddle-works/x\n", "credentials"],
+    ["https://github.com/puddle-works/x?token=t0ken\r\n", "credentials"],
+    // A secret in a shape that isn't detected: refused only for the newline.
+    ["https://github.com/puddle-works/t0ken\nmore", "one line"],
+  ];
+  for (const [repo, why] of cases) {
+    const dir = await exchange();
+    const { hc, calls } = roundHc({ reply: READY });
+    const err = await assertRejects(
+      () => reviewRound(roundArgs({ repo }), settings(dir), deps(dir, { hc })),
+      Error,
+      why,
+      JSON.stringify(repo),
+    );
+    assert(!err.message.includes("t0ken"), err.message);
+    assertEquals(calls, [], JSON.stringify(repo));
+    assertEquals(await count(dir), 1, JSON.stringify(repo));
+  }
+  // The argument's description names what is refused.
+  const shape = (model.methods.reviewRound.arguments as unknown as {
+    shape: { repo: { description?: string } };
+  }).shape;
+  const describe = shape.repo.description ?? "";
+  for (
+    const s of ["ssh://", "no scheme", "query or fragment key", "sig"]
+  ) assertStringIncludes(describe, s);
+});
+
+Deno.test("RR-AC3: a key that only starts like sig or a secret word is accepted", async () => {
+  const dir = await exchange();
+  const repo = "https://github.com/puddle-works/agent-exchange?signal=1";
+  const out = await reviewRound(
+    roundArgs({ repo }),
+    settings(dir),
+    deps(dir, { hc: roundHc({ reply: READY }).hc }),
+  );
+  assertEquals(out.round!.repo, repo);
 });
 
 Deno.test("RR-AC3: a repo named without credentials is accepted as given", async () => {
@@ -6538,12 +6582,24 @@ Deno.test("the README and docs write no name:secret@host form, which the secret-
   assert(
     files.includes("docs/adr/0012-a-review-round-wraps-invokeandparse.md"),
   );
-  const userAndSecret = /[A-Za-z0-9_.~%+-]+:[^\s@/`'"]+@[A-Za-z0-9]/;
+  // A package, mailto or image pin has no password, so its scheme is skipped.
+  const userAndSecret =
+    /(?<![A-Za-z0-9_.~%+-])(?!(?:npm|jsr|mailto|docker):)[A-Za-z0-9_.~%+-]+:[^\s@/`'"]+@[A-Za-z0-9]/i;
   // The pattern itself, on both sides.
   assert(userAndSecret.test("`https://user:password@host/path`"));
   assert(userAndSecret.test("`user:password@host:path`"));
   assert(!userAndSecret.test("`git@github.com:puddle-works/x.git`"));
   assert(!userAndSecret.test("https://ampcode.com/@puddleworks/x"));
+  for (
+    const pin of [
+      "`npm:zod@4.6.7`",
+      'import { z } from "npm:zod@4.6.7";',
+      "`npm:lodash-es@4.17.21`",
+      "`jsr:@std/assert@1.0.19`",
+      "mailto:ops@host.example",
+      "docker:image@sha256:abc",
+    ]
+  ) assert(!userAndSecret.test(pin), pin);
   for (const file of files) {
     const lines = (await Deno.readTextFile(new URL(file, root))).split("\n");
     lines.forEach((line, i) =>
@@ -6570,6 +6626,8 @@ Deno.test("RR-AC7: the README and ADRs describe reviewRound and each recommended
       "a user name before the @ and the host",
       "a colon and a password",
       "scp-style address",
+      "or is exactly `sig`",
+      "`ssh://git@github.com/puddle-works/agent-exchange.git` is refused",
       "`token=`",
       "`access_token=`",
       "`private_token=`",

@@ -721,13 +721,19 @@ the reviewer. These forms are caught:
 - a repo with no scheme that has a user name, a colon and a password before the
   @ and the host, whether the host ends the name or an scp-style address goes on
   with a colon and a path;
-- a query or fragment key that holds a secret, such as `token=`,
-  `access_token=`, `private_token=`, `client_secret=`, `password=`, `api_key=`,
-  `authorization=` or `X-Amz-Signature=`, in any case.
+- a query or fragment key whose name contains `token`, `secret`, `password` or
+  `passwd`, `api_key` (or `api-key`, `apikey`), `auth` (but not `author`),
+  `signature` or `credential`, in any case, or is exactly `sig` (an Azure SAS
+  signature): so `token=`, `access_token=`, `private_token=`, `client_secret=`,
+  `password=`, `api_key=`, `authorization=`, `X-Amz-Signature=` and `sig=` are
+  caught. A key whose name is percent-encoded is not decoded first.
 
 A plain SSH address such as `git@github.com:puddle-works/agent-exchange.git` has
-no password and is accepted. A secret in any other shape, such as one in the
-path, is not detected.
+no password and is accepted. Its URL form
+`ssh://git@github.com/puddle-works/agent-exchange.git` is refused, because it
+has a user name before the @: give the plain SSH address or an `https://` URL
+instead. A secret in any other shape, such as one in the path, is not detected,
+so no refusal repeats the repo name it was given.
 
 **A failed round keeps its record and commits no verdict.** If the reviewer's
 reply fails or isn't JSON, or its verdict can't be committed, the answer says

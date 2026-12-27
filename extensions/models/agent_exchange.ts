@@ -179,7 +179,7 @@ export const ReviewRoundArgsSchema = z.object({
     "The round number, a whole number from 1. The caller decides whether another round is needed.",
   ),
   repo: z.string().describe(
-    "The candidate repo, on one line, such as puddle-works/agent-exchange. A URL with a user name or password in it is refused.",
+    "The candidate repo, on one line, such as puddle-works/agent-exchange. Refused when it carries credentials: a URL with any user name before the @ and the host, ssh:// URLs included; a user name, a colon and a password before the @ with no scheme; or a query or fragment key that names a secret (containing token, secret, password, api_key, auth, signature or credential, or exactly sig).",
   ),
   commit: z.string().describe(
     "The candidate's full 40-character commit ID in lowercase hex. Short IDs and branch names are refused.",
@@ -2189,9 +2189,12 @@ async function recordVerdict(
 // -------------------------------------------------------------- reviewRound
 
 const FULL_COMMIT = /^[0-9a-f]{40}$/;
-/** A query or fragment key that holds a secret, such as token= or api_key=. */
+/**
+ * A query or fragment key that holds a secret, such as token= or api_key=,
+ * or an Azure SAS sig=.
+ */
 const SECRET_KEY =
-  /[?&#;][^=&#;?]*(?:token|secret|passw(?:or)?d|api[_-]?key|auth(?!or(?!i[sz]))|signature|credential)[^=&#;?]*=/i;
+  /[?&#;](?:sig=|[^=&#;?]*(?:token|secret|passw(?:or)?d|api[_-]?key|auth(?!or(?!i[sz]))|signature|credential)[^=&#;?]*=)/i;
 
 /**
  * What credentials a repo name carries, or null: a user name in a URL's
@@ -2241,18 +2244,20 @@ export async function reviewRound(
       }`,
     );
   }
-  const repo = args.repo.trim();
-  if (!repo || /\p{Cc}/u.test(args.repo)) {
-    throw new Error(
-      `repo must be one line naming the candidate repo: ${
-        JSON.stringify(args.repo)
-      }`,
-    );
-  }
-  const credentials = repoCredentials(repo);
+  // Credentials first, and no refusal repeats the value: an error is shown
+  // and may be logged, and a secret in an undetected shape may be in it.
+  const credentials = repoCredentials(args.repo);
   if (credentials) {
     throw new Error(
       `repo holds ${credentials}: name the repo without credentials`,
+    );
+  }
+  const repo = args.repo.trim();
+  if (!repo || /\p{Cc}/u.test(args.repo)) {
+    throw new Error(
+      `repo must be one line naming the candidate repo (it is ${args.repo.length} characters, ${
+        repo ? "with a control character such as a line break" : "all blank"
+      }); its value is not shown`,
     );
   }
   if (!args.prompt.trim()) throw new Error("prompt must say what to review");

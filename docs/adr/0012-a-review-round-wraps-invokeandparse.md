@@ -33,9 +33,14 @@ It answers Capture request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1
   host alone, or an scp-style host, colon and path, after it); or when a query
   or fragment key names a secret: any key containing `token`, `secret`,
   `password` or `passwd`, `api_key`, `auth` (not `author`), `signature` or
-  `credential`, in any case, such as `token=`, `access_token=` and
-  `private_token=`. An scp-style `user@host:path` with no password passes;
-  secrets in other shapes are not detected.
+  `credential`, in any case, or any key that is exactly `sig` (an Azure SAS
+  signature), such as `token=`, `access_token=`, `private_token=` and `sig=`. An
+  scp-style `user@host:path` with no password passes; its URL form with `ssh://`
+  and a user name is refused like any URL with a user name. Secrets in other
+  shapes, and percent-encoded key names, are not detected.
+- The credential check runs before the one-line check, and no refusal repeats
+  the repo name, so a credential next to a line break, or in an undetected
+  shape, is never printed in an error.
 - It commits
   `workspaces/<sender>/out/<sender>/<request>-round-<n>-review-request.md` alone
   first. The record holds the request, round, repo, commit, template, time and
