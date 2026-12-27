@@ -179,7 +179,7 @@ export const ReviewRoundArgsSchema = z.object({
     "The round number, a whole number from 1. The caller decides whether another round is needed.",
   ),
   repo: z.string().describe(
-    "The candidate repo, on one line, such as puddle-works/agent-exchange. Refused when it carries credentials: a URL with any user name before the @ and the host, ssh:// URLs included; a user name, a colon and a password before the @ with no scheme; or a query or fragment key that names a secret (containing token, secret, password, api_key, auth, signature or credential, or exactly sig).",
+    "The candidate repo, on one line, such as puddle-works/agent-exchange. Refused when it carries credentials: a URL with any user name before the @ and the host, ssh:// URLs included; a user name, a colon and a password before the @ with no scheme; or a query or fragment key that names a secret (containing token, secret, password or passwd, api_key, api-key or apikey, auth, signature or credential, or exactly sig).",
   ),
   commit: z.string().describe(
     "The candidate's full 40-character commit ID in lowercase hex. Short IDs and branch names are refused.",

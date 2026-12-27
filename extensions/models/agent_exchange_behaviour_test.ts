@@ -6452,7 +6452,15 @@ Deno.test("RR-AC3: a refused repo's error never repeats its secret, even with a 
   }).shape;
   const describe = shape.repo.description ?? "";
   for (
-    const s of ["ssh://", "no scheme", "query or fragment key", "sig"]
+    const s of [
+      "ssh://",
+      "no scheme",
+      "query or fragment key",
+      "exactly sig",
+      "passwd",
+      "api-key",
+      "apikey",
+    ]
   ) assertStringIncludes(describe, s);
 });
 
@@ -6712,12 +6720,21 @@ Deno.test("the README and docs write no name:secret@host form, which the secret-
   );
   // A package, mailto or image pin has no password, so its scheme is skipped.
   const userAndSecret =
-    /(?<![A-Za-z0-9_.~%+-])(?!(?:npm|jsr|mailto|docker):)[A-Za-z0-9_.~%+-]+:[^\s@/`'"]+@[A-Za-z0-9]/i;
+    /(?<![A-Za-z0-9_.~%+-])(?!(?<!\/\/)(?:npm|jsr|mailto|docker):)[A-Za-z0-9_.~%+-]+:[^\s@/`'"]+@[A-Za-z0-9]/i;
   // The pattern itself, on both sides.
   assert(userAndSecret.test("`https://user:password@host/path`"));
   assert(userAndSecret.test("`user:password@host:path`"));
   assert(!userAndSecret.test("`git@github.com:puddle-works/x.git`"));
   assert(!userAndSecret.test("https://ampcode.com/@puddleworks/x"));
+  // A skipped pin name straight after // is a user name, not a pin.
+  for (
+    const url of [
+      "https://docker:s3cret@host.example/x",
+      "https://npm:s3cret@host.example/x",
+      "https://jsr:s3cret@host.example/x",
+      "https://mailto:s3cret@host.example/x",
+    ]
+  ) assert(userAndSecret.test(url), url);
   for (
     const pin of [
       "`npm:zod@4.6.7`",

@@ -32,12 +32,13 @@ It answers Capture request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1
   it has no scheme and has a user name, a colon and a password before the @ (the
   host alone, or an scp-style host, colon and path, after it); or when a query
   or fragment key names a secret: any key containing `token`, `secret`,
-  `password` or `passwd`, `api_key`, `auth` (not `author`), `signature` or
-  `credential`, in any case, or any key that is exactly `sig` (an Azure SAS
-  signature), such as `token=`, `access_token=`, `private_token=` and `sig=`. An
-  scp-style `user@host:path` with no password passes; its URL form with `ssh://`
-  and a user name is refused like any URL with a user name. Secrets in other
-  shapes, and percent-encoded key names, are not detected.
+  `password` or `passwd`, `api_key` (or `api-key`, `apikey`), `auth` (not
+  `author`), `signature` or `credential`, in any case, or any key that is
+  exactly `sig` (an Azure SAS signature), such as `token=`, `access_token=`,
+  `private_token=` and `sig=`. An scp-style `user@host:path` with no password
+  passes; its URL form with `ssh://` and a user name is refused like any URL
+  with a user name. Secrets in other shapes, and percent-encoded key names, are
+  not detected.
 - The credential check runs before the one-line check, and no refusal repeats
   the repo name, so a credential next to a line break, or in an undetected
   shape, is never printed in an error.
