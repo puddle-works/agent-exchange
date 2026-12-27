@@ -48,6 +48,11 @@
       "name": "leadCwd",
       "description": "The builder's folder the factory lead starts in, such as ~/dev/builder-workbench expanded. Leave it unset if you don't start leads; startLead then refuses and names it.",
       "sensitive": false
+    },
+    {
+      "name": "startTimeoutMs",
+      "description": "How long startLead and handAndStartLead wait for Herdr to confirm a lead's start, in milliseconds, from 10000 to 600000. Leave it unset for 60000 (60 s).",
+      "sensitive": false
     }
   ]
 }

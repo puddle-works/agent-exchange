@@ -2196,7 +2196,7 @@ Deno.test("L2: a claimed handoff at Capture's agreed version starts one lead wit
     );
     const runs = calls.filter((c) => c[0] === "run");
     assertEquals(runs, [RUN_ARGS(dir, status === "building")], status);
-    assertEquals(timeouts[calls.indexOf(runs[0])], 10_000, status);
+    assertEquals(timeouts[calls.indexOf(runs[0])], 60_000, status);
   }
 });
 
@@ -3480,7 +3480,7 @@ Deno.test("startLead without leadTemplate or leadCwd names each one and reads no
   assertEquals(one.text.includes("leadTemplate"), false);
 });
 
-Deno.test("G1: startLead's hc run is bounded at 10 s; invokeAndParse's at its turn's time left (M2)", async () => {
+Deno.test("G1: startLead's hc run is bounded at 60 s by default; invokeAndParse's at its turn's time left (M2)", async () => {
   assertEquals(hcTimeoutMs(["run", "--bg"], undefined, 60), 30_000);
   assertEquals(hcTimeoutMs(["get", "t1"], undefined, 60), 30_000);
   assertEquals(hcTimeoutMs(["wait", "t1"], undefined, 60), 90_000);
@@ -3585,7 +3585,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.27.2");
+  assertEquals(model.version, "2026.12.27.3");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -3617,7 +3617,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.27.2 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.27.3 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -3639,9 +3639,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.27.2 with its setti
     "2026.12.24.3",
     "2026.12.26.1",
     "2026.12.27.1",
+    "2026.12.27.2",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.27.2");
+  assertEquals(model.version, "2026.12.27.3");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
@@ -3942,7 +3943,7 @@ Deno.test("O-R4: the new lead gets a tab with terminal.keep, read back from herd
   // PR1: after hc run, hc itself is not called again.
   const runAt = one.hc.calls.findIndex((c) => c[0] === "run");
   assertEquals(one.hc.calls.slice(runAt + 1), []);
-  assertEquals(one.hc.timeouts[runAt], 10_000);
+  assertEquals(one.hc.timeouts[runAt], 60_000);
 });
 
 Deno.test("O-R4: a tab herdr-app ls lists late is read once more after 0.5 s", async () => {
@@ -4721,6 +4722,13 @@ Deno.test("a desk on 2026.12.05.1 upgrades to 2026.12.09.1 with its settings unc
   // 2026.12.27.2 adds question, decision and receipt, not settings.
   assertEquals(upgrades[11].toVersion, "2026.12.27.2");
   assertEquals(upgrades[11].upgradeAttributes({ ...old }), old);
+  // 2026.12.27.3 adds startTimeoutMs, left unset on an existing desk.
+  assertEquals(upgrades[12].toVersion, "2026.12.27.3");
+  assertEquals(upgrades[12].upgradeAttributes({ ...old }), old);
+  assertEquals(
+    "startTimeoutMs" in upgrades[12].upgradeAttributes({ ...old }),
+    false,
+  );
 });
 
 // ------------------------------------- #233: terminals, their tabs, a recipe
@@ -5565,4 +5573,117 @@ Deno.test("AX757-1: a committed record deleted by hand but not committed is neve
     d,
   );
   assertEquals(await filesIn(dir), [`${H1}/decision-1.md`]);
+});
+
+// ------------------------------- #777: how long a lead start may take
+
+/** hc run that Herdr confirms only after `confirmMs`: a shorter bound cuts it. */
+const slowRun = (confirmMs: number) => (timeoutMs?: number) =>
+  timeoutMs !== undefined && timeoutMs >= confirmMs
+    ? ok({
+      address: "t9",
+      name: LEAD_NAME,
+      first_message: { sent: true, started: true, turn: 0 },
+      state: "live",
+    })
+    : { code: -1, stdout: "", stderr: "hc: Signal timed out." };
+
+/** leadHc whose hc run answers by the bound it is given. */
+function timedLeadHc(answer: (timeoutMs?: number) => Out) {
+  const inner = leadHc();
+  const hc: Exec = (args, timeoutMs) =>
+    args[0] === "run"
+      ? (inner.calls.push(args),
+        inner.timeouts.push(timeoutMs),
+        Promise.resolve(answer(timeoutMs)))
+      : inner.hc(args, timeoutMs);
+  return { ...inner, hc };
+}
+
+Deno.test("S-AC1/S-AC4: a start Herdr confirms after 12 s gets its tab and record under the default 60 s", async () => {
+  const dir = await exchange();
+  await leadHandoff(dir, 42, 1, "claimed");
+  const hc = timedLeadHc(slowRun(12_000));
+  const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+  const herdr = fakeHerdr();
+  // leadSettings has no startTimeoutMs, as an instance made before this version.
+  assertEquals("startTimeoutMs" in leadSettings(dir), false);
+  const answer = await startLead(
+    { number: 42 },
+    leadSettings(dir),
+    deps(dir, { hc: hc.hc, swamp, herdrApp: herdr.herdrApp }),
+  );
+  assertEquals(hc.timeouts[hc.calls.findIndex((c) => c[0] === "run")], 60_000);
+  assertStringIncludes(answer.text, `tab "${TAB}"`);
+  assertEquals(await firstLine(dir, RECORD(42, 1)), "terminal: t9");
+  assertEquals(hc.calls.some((c) => c[0] === "kill"), false);
+  // The settings, parsed as swamp gives them, carry no startTimeoutMs either.
+  const parsed = GlobalArgsSchema.parse(leadSettings(dir));
+  assertEquals(parsed.startTimeoutMs, undefined);
+});
+
+Deno.test("S-AC2: a start never confirmed is ended and removed after the configured limit, and the answer names it", async () => {
+  for (const [limit, says] of [[15_000, "15 s"], [600_000, "600 s"]] as const) {
+    const dir = await exchange();
+    await leadHandoff(dir, 42, 1, "claimed");
+    const before = await head(dir);
+    const hc = timedLeadHc(() => ({
+      code: -1,
+      stdout: "",
+      stderr: "hc: Signal timed out.",
+    }));
+    const { swamp } = captureRaw([request42("building", [[1, "agreed"]])]);
+    const answer = await startLead(
+      { number: 42 },
+      { ...leadSettings(dir), startTimeoutMs: limit },
+      deps(dir, { hc: hc.hc, swamp }),
+    );
+    const runAt = hc.calls.findIndex((c) => c[0] === "run");
+    assertEquals(hc.timeouts[runAt], limit);
+    assertEquals(hc.calls.slice(runAt + 1, runAt + 3), [
+      ["kill", LEAD_NAME, "--json"],
+      ["rm", LEAD_NAME, "--json"],
+    ]);
+    assertStringIncludes(answer.text, `within ${says} (startTimeoutMs)`);
+    assertStringIncludes(answer.text, "Nothing was started");
+    assertEquals(await head(dir), before);
+    assertEquals(await exists(`${dir}/${RECORD(42, 1)}`), false);
+  }
+});
+
+Deno.test("S-AC2: handAndStartLead waits the same configured limit", async () => {
+  const dir = await exchange();
+  const hc = timedLeadHc(slowRun(20_000));
+  const one = oneDeps(dir, { hc: hc as ReturnType<typeof leadHc> });
+  const answer = await handAndStartLead(
+    { number: 42 },
+    { ...leadSettings(dir), startTimeoutMs: 25_000 },
+    one.deps,
+  );
+  assertEquals(hc.timeouts[hc.calls.findIndex((c) => c[0] === "run")], 25_000);
+  assertStringIncludes(answer.text, "Started a factory lead");
+});
+
+Deno.test("S-AC3: startTimeoutMs below 10 s or above 600 s is refused when the settings are checked", () => {
+  const base = settings("/x");
+  for (const ok of [10_000, 60_000, 600_000, undefined]) {
+    assertEquals(
+      GlobalArgsSchema.safeParse({ ...base, startTimeoutMs: ok }).success,
+      true,
+      String(ok),
+    );
+  }
+  for (const bad of [9_999, 0, -1, 600_001, 10_000.5, "abc"]) {
+    assertEquals(
+      GlobalArgsSchema.safeParse({ ...base, startTimeoutMs: bad }).success,
+      false,
+      String(bad),
+    );
+  }
+  // swamp may pass a setting given on the command line as text.
+  assertEquals(
+    GlobalArgsSchema.parse({ ...base, startTimeoutMs: "120000" })
+      .startTimeoutMs,
+    120_000,
+  );
 });

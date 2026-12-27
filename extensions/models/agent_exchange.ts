@@ -72,6 +72,10 @@ export const GlobalArgsSchema = z.object({
   leadCwd: z.string().min(1).optional().describe(
     "The builder's folder the factory lead starts in, such as ~/dev/builder-workbench expanded. Leave it unset if you don't start leads; startLead then refuses and names it.",
   ),
+  startTimeoutMs: z.coerce.number().int().min(10_000).max(600_000).optional()
+    .describe(
+      "How long startLead and handAndStartLead wait for Herdr to confirm a lead's start, in milliseconds, from 10000 to 600000. Leave it unset for 60000 (60 s). A start not confirmed in time is ended and removed.",
+    ),
 });
 /** The settings, as the run method receives them. */
 export type GlobalArgs = z.infer<typeof GlobalArgsSchema>;
@@ -309,8 +313,6 @@ export interface Deps {
     waitSeconds: number;
     /** How long invokeAndParse waits for a reply in all. */
     totalMs: number;
-    /** How long startLead's `hc run` may take (default 10 s). */
-    startMs?: number;
   };
   /** Waits between retries (default: a real timer). */
   sleep?: (ms: number) => Promise<void>;
@@ -344,12 +346,19 @@ async function exec(
   }
 }
 
-/** The router allows a recipe 15 s; each swamp read stays well inside it. */
+/**
+ * The router allows a recipe 15 s; each swamp read stays well inside it. A
+ * lead's start may take longer (ADR-0011).
+ */
 const SWAMP_TIMEOUT_MS = 8000;
 const GIT_TIMEOUT_MS = 10_000;
 const HC_TIMEOUT_MS = 30_000;
-/** startLead's `hc run` bound: inside the router's 15 s with Capture's read. */
-const START_TIMEOUT_MS = 10_000;
+/**
+ * startLead's `hc run` bound when the instance sets no startTimeoutMs. It can
+ * outlast the router's 15 s: the router may stop waiting for the answer, but
+ * the lead still starts and is recorded (ADR-0011).
+ */
+const START_TIMEOUT_MS = 60_000;
 /** Every call after a lead's `hc run`: herdr-app's ls and keep, a screen read. */
 const AFTER_START_MS = 3000;
 /** startLead's `hc ls` and each `hc get`, before and after its `hc run`. */
@@ -520,7 +529,7 @@ function realDeps(settings: GlobalArgs): Deps {
       exec("herdr-app", args, timeoutMs ?? AFTER_START_MS),
     now: () => new Date(),
     suffix,
-    limits: { waitSeconds, totalMs: 25 * 60_000, startMs: START_TIMEOUT_MS },
+    limits: { waitSeconds, totalMs: 25 * 60_000 },
   };
 }
 
@@ -2608,6 +2617,7 @@ async function leadOn(
   }
 
   // Start it: one hc run, bounded, never waited for.
+  const startLimit = settings.startTimeoutMs ?? START_TIMEOUT_MS;
   const leadName = `factory-lead-${number}-${deps.suffix()}`;
   const task =
     `You are factory. The exchange is ${dir}. Your brief is ${syn}. Use factory as the project name under out/. ${
@@ -2628,7 +2638,7 @@ async function leadOn(
     label,
     template,
     task,
-  ], deps.limits.startMs ?? START_TIMEOUT_MS);
+  ], startLimit);
   let started: Record<string, unknown> | null = null;
   if (ran.code === 0) {
     try {
@@ -2647,7 +2657,11 @@ async function leadOn(
       ? "it did not answer in JSON"
       : (ran.stderr || ran.stdout).trim().slice(0, 300) ||
         `exit ${ran.code}`;
-    refuse(`hc couldn't start a lead on ${name}: ${why}.`);
+    refuse(
+      `hc couldn't start a lead on ${name} within ${
+        startLimit / 1000
+      } s (startTimeoutMs): ${why}.`,
+    );
   }
   const address =
     typeof started!.address === "string" && ADDRESS.test(started!.address)
@@ -3101,7 +3115,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.27.2",
+  version: "2026.12.27.3",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -3174,6 +3188,12 @@ export const model = {
       toVersion: "2026.12.27.2",
       description:
         "Add question, decision and receipt, which commit numbered records beside a handoff's syn.md, and list shows an open handoff's unanswered questions. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.27.3",
+      description:
+        "Add the optional setting startTimeoutMs: how long a lead's start may take, 60 s when unset (it was a fixed 10 s). Existing settings are unchanged.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

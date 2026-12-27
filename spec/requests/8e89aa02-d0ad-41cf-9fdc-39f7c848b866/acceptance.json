@@ -1,0 +1,45 @@
+{
+  "criteria": [
+    {
+      "id": "AC1",
+      "tests": [
+        "S-AC1/S-AC4: a start Herdr confirms after 12 s gets its tab and record under the default 60 s"
+      ]
+    },
+    {
+      "id": "AC2",
+      "tests": [
+        "S-AC2: a start never confirmed is ended and removed after the configured limit, and the answer names it",
+        "S-AC2: handAndStartLead waits the same configured limit"
+      ]
+    },
+    {
+      "id": "AC3",
+      "tests": [
+        "S-AC3: startTimeoutMs below 10 s or above 600 s is refused when the settings are checked"
+      ]
+    },
+    {
+      "id": "AC4",
+      "tests": [
+        "S-AC1/S-AC4: a start Herdr confirms after 12 s gets its tab and record under the default 60 s",
+        "a desk on a published version upgrades to 2026.12.27.3 with its settings unchanged"
+      ]
+    },
+    {
+      "id": "AC5",
+      "tests": [
+        "L2: a claimed handoff at Capture's agreed version starts one lead with the agreed arguments",
+        "L8: hc run failing or timing out ends any terminal by its name and records nothing",
+        "G1: startLead's hc run is bounded at 60 s by default; invokeAndParse's at its turn's time left (M2)"
+      ]
+    },
+    {
+      "id": "AC6",
+      "tests": [],
+      "manual": {
+        "check": "README.md: startTimeoutMs in Settings, and \"How long a start may take\" with a worked example; docs/adr/0011-a-lead-start-may-take-60-seconds.md records T777-1, T777-2 and Y690 (a)."
+      }
+    }
+  ]
+}

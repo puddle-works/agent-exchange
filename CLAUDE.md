@@ -298,4 +298,10 @@ The `question`, `decision` and `receipt` methods, and the unanswered questions
 [`spec/requests/43d81123-6499-4b3f-871f-5ae0c4f4591e/specification.v1.json`](spec/requests/43d81123-6499-4b3f-871f-5ae0c4f4591e/specification.v1.json)
 (see [ADR-0010](docs/adr/0010-questions-decisions-and-receipts.md)).
 
+The `startTimeoutMs` setting (a lead's start may take 60 s unless it is set,
+from 10 s to 600 s) is version 1 of request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866
+(issue #777), whose agreed spec is copied in
+[`spec/requests/8e89aa02-d0ad-41cf-9fdc-39f7c848b866/specification.v1.json`](spec/requests/8e89aa02-d0ad-41cf-9fdc-39f7c848b866/specification.v1.json)
+(see [ADR-0011](docs/adr/0011-a-lead-start-may-take-60-seconds.md)).
+
 File bugs and follow-ups as GitHub issues in this repo; don't run bd.
