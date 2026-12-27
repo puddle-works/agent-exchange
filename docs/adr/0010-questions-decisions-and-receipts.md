@@ -38,18 +38,20 @@ T757-3.
   author's and is still evaluated. Swamp releases before that marker ignore it,
   so the README tells their callers to add `--literal-inputs`.
 - The same marker is on the other free text a caller gives and this package
-  keeps as given (Y716 review F3, F4): `open`'s `body` (committed as `syn.md`),
-  `cancel`'s `reason` (committed in `cancel.md`), and the work queue's job
-  `title`, `body` and named values (`meta`), the claim's `worker`, the
-  heartbeat's `detail` and the close's `result` (all stored in the job's data as
-  given). Names, ids, keys, numbers and paths stay evaluated, so a definition
-  can still fill them.
+  keeps as given, except `invokeAndParse`'s `tags` (below) (Y716 review F3, F4):
+  `open`'s `body` (committed as `syn.md`), `cancel`'s `reason` (committed in
+  `cancel.md`), and the work queue's job `title`, `body` and named values
+  (`meta`), the claim's `worker`, the heartbeat's `detail` and the close's
+  `result` (all stored in the job's data as given). Names, ids, keys, numbers
+  and paths stay evaluated, so a definition can still fill them.
 - `invokeAndParse`'s `tags` are free text that goes into the committed verdict
-  file, and they are left unmarked. Capture fills them in its own workflow
-  steps, whose text is the author's and is evaluated whether or not the argument
-  is marked; a direct `swamp behavior run` is for admins only (README, "Who can
-  do what"), and workflow inputs are inert. A caller who passes tags it did not
-  write should add `--literal-inputs`.
+  file, and they are left unmarked (Y716 review F5). Capture fills them in its
+  own workflow steps, whose text is the author's and is evaluated whether or not
+  the argument is marked. A workflow's own inputs are inert. A direct
+  `swamp behavior run` of the agent-exchange model happens in the desk's own
+  repository, so its inputs are written by that repository's operator. The
+  README's `invokeAndParse` entry tells any other caller, one passing tags it
+  did not write, to add `--literal-inputs`.
 - A handoff takes these records while it is open or claimed. One with no
   `syn.md`, or one that is closed or cancelled, is refused before anything is
   written.
