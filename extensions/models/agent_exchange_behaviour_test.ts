@@ -5579,7 +5579,7 @@ Deno.test("AX716-F3: open's body and cancel's reason are data too, as they are c
   assertEquals(open.to.meta()?.data, undefined);
 });
 
-Deno.test("AX757-4: question, decision and receipt take their text as data, so swamp never evaluates it", () => {
+Deno.test("AX757-4: question, decision and receipt take their text as data, so a swamp that honours data: true never evaluates it", () => {
   for (const name of ["question", "decision", "receipt"] as const) {
     const text = (model.methods[name].arguments as unknown as {
       shape: { text: { meta: () => Record<string, unknown> | undefined } };

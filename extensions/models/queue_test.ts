@@ -874,10 +874,13 @@ Deno.test("N3: one claimKey in two queues is two claims", () => {
   assertEquals(other.items[0].queue, "review");
 });
 
-Deno.test("AX716-F3: a job's body, liveness detail and result are data, as they are stored as given", () => {
+Deno.test("AX716-F3, F4: every free text a job keeps as given is data: title, body, named values, worker, liveness detail and result", () => {
   for (
     const [name, field] of [
+      ["open", "title"],
       ["open", "body"],
+      ["open", "meta"],
+      ["claim", "worker"],
       ["heartbeat", "detail"],
       ["close", "result"],
     ] as const
@@ -891,5 +894,21 @@ Deno.test("AX716-F3: a job's body, liveness detail and result are data, as they 
     const meta = shape[field].meta();
     assertEquals(meta?.data, true, `${name}.${field}`);
     assert(String(meta?.description).length > 0, `${name}.${field}`);
+  }
+  // Names, ids and keys stay evaluated, so a definition can still fill them.
+  for (
+    const [name, field] of [
+      ["open", "queue"],
+      ["open", "key"],
+      ["claim", "claimKey"],
+    ] as const
+  ) {
+    const shape = (model.methods[name].arguments as unknown as {
+      shape: Record<
+        string,
+        { meta: () => Record<string, unknown> | undefined }
+      >;
+    }).shape;
+    assertEquals(shape[field].meta()?.data, undefined, `${name}.${field}`);
   }
 });

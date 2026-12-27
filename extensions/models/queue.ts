@@ -53,9 +53,11 @@ const unsetIfBlank = <T extends z.ZodType>(schema: T) =>
 export const OpenArgsSchema = z.object({
   by: By,
   queue: Name.describe("The queue to add the job to, such as factory."),
-  title: z.string().min(1).max(200).describe("What the job is, in one line."),
-  // body, detail and result are stored as given, so they are data: swamp
-  // never evaluates `${{ ... }}` in them (AX716-F3, ADR-0010).
+  // title, body, meta, worker, detail and result are free text stored as
+  // given, so they are data: on a swamp that honours data: true, `${{ ... }}`
+  // in them is never evaluated (AX716-F3, F4, ADR-0010).
+  title: z.string().min(1).max(200).describe("What the job is, in one line.")
+    .meta({ data: true }),
   body: z.string().max(20_000).default("").describe(
     "What the holder needs to do it.",
   ).meta({ data: true }),
@@ -64,7 +66,7 @@ export const OpenArgsSchema = z.object({
     "At most 20 named values.",
   ).default({}).describe(
     "Named values a tool reads, such as request or specHash. The queue doesn't read them.",
-  ),
+  ).meta({ data: true }),
   key: unsetIfBlank(z.string().min(1).max(200)).describe(
     "The opener's own key for this job. Opening again with a key the same login used for a job not yet closed in the same queue returns that job instead of a second one.",
   ),
@@ -79,7 +81,7 @@ export const ClaimArgsSchema = z.object({
   ),
   worker: z.string().max(500).default("").describe(
     "Which of the caller's agents holds it, such as a Herdr terminal or an Amp thread link.",
-  ),
+  ).meta({ data: true }),
   claimKey: unsetIfBlank(z.string().min(1).max(200)).describe(
     "The claimer's own key for this claim, such as its thread link. Claiming again with a key the same login holds a live claim under in this queue returns that job instead of a second one.",
   ),

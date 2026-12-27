@@ -96,7 +96,8 @@ const handoff = z.string().describe(
 export const OpenArgsSchema = z.object({
   to,
   handoff,
-  // Data, as it is committed as given (AX716-F3).
+  // Data, as it is committed as given: a swamp that honours data: true passes
+  // `${{ ... }}` in it through unevaluated (AX716-F3).
   body: z.string().describe("The brief: what syn.md says.").meta({
     data: true,
   }),
@@ -124,7 +125,8 @@ export const CloseArgsSchema = z.object({
 });
 /** Arguments for `list`. */
 export const ListArgsSchema = z.object({ to });
-// Data, so swamp passes `${{ ... }}` in it through unevaluated (AX757-4).
+// Data, so a swamp that honours data: true passes `${{ ... }}` in it through
+// unevaluated (AX757-4).
 const recordText = z.string().describe(
   "What the record says, as given: it is written as is, so put no credentials in it.",
 ).meta({ data: true });

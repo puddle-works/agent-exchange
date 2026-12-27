@@ -217,9 +217,10 @@ handoffs, recipes or leads.
    as a build result's address. The opener, or the holder, can close it as
    `cancelled` instead.
 
-A job's body, its heartbeat's reason and its result are kept exactly as given.
-They are data (`data: true`), so on a swamp that honours that marker any
-`${{ ... }}` in them is never resolved; put no credentials in them.
+A job's title, body and named values, the claim's worker, the heartbeat's reason
+and the result are kept exactly as given. They are data (`data: true`), so on a
+swamp that honours that marker any `${{ ... }}` in them is never resolved; put
+no credentials in them.
 
 If a lease runs out without a heartbeat, the job shows as `stale` and the next
 claim takes it, with a new claim id. The old holder's late heartbeat or close is
@@ -471,20 +472,23 @@ leaves `items` empty.
   shell command. It waits with `hc wait`, parses the reply (from the file, or
   else the last JSON in the agent's history), and always ends the agent
   (`hc kill`, `hc rm`). It writes a `response` resource with `parsedResponse`,
-  `rawResponse`, `terminal` and `tags`. It fails if the agent is stuck at a
-  dialog before its first message or waiting at a prompt, or gives no JSON reply
-  in time. **A blocked agent is reported, not waited out.** A trust or
-  permission dialog that keeps the first message from being sent (hc's
-  `first_message.sent` is false) fails the turn as soon as `hc run` answers,
-  before any `hc wait`, with hc's reason and the last lines of the screen. An
-  agent that `hc wait` reports as `blocked` fails the turn at that wait, and
-  each wait checks in at least once a minute (60 s). **The worst case is about
-  63 s:** if hc doesn't end a wait when the agent becomes blocked, that wait
-  runs its full 60 s before it reports `blocked`, and reading the screen for the
-  answer takes up to 3 s more (the wait itself is cut at 65 s if hc hangs). This
-  was left as it is on purpose: making waits shorter would mean more hc calls on
-  every turn, and a trust prompt before the first message, the usual case, is
-  reported at once
+  `rawResponse`, `terminal` and `tags`. `tags` are evaluated like other inputs;
+  Capture writes them in its own steps, so pass `--literal-inputs` if you give
+  tags you did not write
+  ([ADR-0010](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0010-questions-decisions-and-receipts.md)).
+  It fails if the agent is stuck at a dialog before its first message or waiting
+  at a prompt, or gives no JSON reply in time. **A blocked agent is reported,
+  not waited out.** A trust or permission dialog that keeps the first message
+  from being sent (hc's `first_message.sent` is false) fails the turn as soon as
+  `hc run` answers, before any `hc wait`, with hc's reason and the last lines of
+  the screen. An agent that `hc wait` reports as `blocked` fails the turn at
+  that wait, and each wait checks in at least once a minute (60 s). **The worst
+  case is about 63 s:** if hc doesn't end a wait when the agent becomes blocked,
+  that wait runs its full 60 s before it reports `blocked`, and reading the
+  screen for the answer takes up to 3 s more (the wait itself is cut at 65 s if
+  hc hangs). This was left as it is on purpose: making waits shorter would mean
+  more hc calls on every turn, and a trust prompt before the first message, the
+  usual case, is reported at once
   ([ADR-0008](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0008-terminal-liveness-is-not-queue-liveness.md)).
   It never answers the dialog for the agent: attach to it with
   `hc attach <terminal>` to see it. An agent that reports an error fails the
