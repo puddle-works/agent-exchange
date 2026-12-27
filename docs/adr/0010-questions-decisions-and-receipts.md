@@ -24,9 +24,10 @@ T757-3.
 - T757-2 (a): `question`, `decision` and `receipt` write `question-<n>.md`,
   `decision-<n>.md` and `receipt-<n>.md` in the handoff's own folder, beside its
   `syn.md`. Each kind is numbered from 1. The next number is one more than the
-  highest of that kind in the folder, committed or not, so a file someone wrote
-  but didn't commit is never written over; the existing rule that a record's
-  path must not exist backs this up.
+  highest of that kind in the folder, committed or not, and in `HEAD`'s tree for
+  the folder. So neither a file someone wrote but didn't commit nor a committed
+  record deleted from the work tree is ever written over; the existing rule that
+  a record's path must not exist backs this up.
 - Each file starts with `<kind> <n> by <sender>, <time>`. A decision that
   answers a question adds `answers: question-<n>.md`, and that question must
   exist. The text follows as given.

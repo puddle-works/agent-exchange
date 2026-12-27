@@ -420,13 +420,14 @@ leaves `items` empty.
   `decision-<n>.md` or `receipt-<n>.md` in the handoff's own folder, beside its
   `syn.md`, and commits that one file by itself, as the other records are. The
   number is one more than the highest of that kind already in the folder,
-  committed or not, so nothing is written over. `decision` with `question: 2`
-  answers `question-2.md`, which must exist; without it, the decision answers no
-  question. Each is refused, and nothing is written or committed, when there is
-  no handoff of that name with a `syn.md`, when the handoff is closed or
-  cancelled, or when the text is empty. Open and claimed handoffs both take
-  records. The text is written as given and calls no model, so put no
-  credentials in it
+  committed or not, or in the exchange's last commit, so nothing is written
+  over, not even a committed record someone deleted by hand. `decision` with
+  `question: 2` answers `question-2.md`, which must exist; without it, the
+  decision answers no question. Each is refused, and nothing is written or
+  committed, when there is no handoff of that name with a `syn.md`, when the
+  handoff is closed or cancelled, or when the text is empty. Open and claimed
+  handoffs both take records. The text is written as given and calls no model,
+  so put no credentials in it
   ([ADR-0010](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0010-questions-decisions-and-receipts.md)).
 
   For example, a lead working `request-42-v1` asks, the owner decides, and the

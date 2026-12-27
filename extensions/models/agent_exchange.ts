@@ -1006,21 +1006,43 @@ export async function close(
 type NoteKind = "question" | "decision" | "receipt";
 const ANSWERS = /^answers: question-([1-9][0-9]*)\.md$/m;
 
-/** The numbers of the `kind` files in folder `abs`, written or committed. */
-async function numbersOf(abs: string, kind: NoteKind): Promise<number[]> {
+/**
+ * The numbers of the `kind` files in handoff folder `path`: those on disk,
+ * committed or not, and those in HEAD, even if deleted from the work tree.
+ */
+async function numbersOf(
+  settings: GlobalArgs,
+  deps: Deps,
+  path: string,
+  kind: NoteKind,
+): Promise<number[]> {
   const shape = new RegExp(`^${kind}-([1-9][0-9]*)\\.md$`);
-  const numbers: number[] = [];
-  for await (const entry of Deno.readDir(abs)) {
-    const m = shape.exec(entry.name);
-    if (m) numbers.push(Number(m[1]));
+  const names: string[] = [];
+  for await (const entry of Deno.readDir(`${settings.exchangeDir}/${path}`)) {
+    names.push(entry.name);
   }
-  return numbers.sort((a, b) => a - b);
+  const tree = await git(deps, [
+    "ls-tree",
+    "--name-only",
+    "HEAD",
+    "--",
+    `${path}/`,
+  ]);
+  for (const line of tree.split("\n")) {
+    if (line.startsWith(`${path}/`)) names.push(line.slice(path.length + 1));
+  }
+  const numbers = new Set<number>();
+  for (const name of names) {
+    const m = shape.exec(name);
+    if (m) numbers.add(Number(m[1]));
+  }
+  return [...numbers].sort((a, b) => a - b);
 }
 
 /**
  * Write the next `<kind>-<n>.md` in an open or claimed handoff's folder and
  * commit it by itself. `n` is one more than the highest of that kind in the
- * folder, committed or not, so no file is ever written over.
+ * folder or in HEAD, so no file, written or committed, is ever written over.
  */
 async function note(
   settings: GlobalArgs,
@@ -1043,13 +1065,13 @@ async function note(
   }
   if (
     answers !== undefined &&
-    !(await numbersOf(abs, "question")).includes(answers)
+    !(await numbersOf(settings, deps, path, "question")).includes(answers)
   ) {
     throw new Error(
       `${path} has no question-${answers}.md for this decision to answer`,
     );
   }
-  const n = ((await numbersOf(abs, kind)).at(-1) ?? 0) + 1;
+  const n = ((await numbersOf(settings, deps, path, kind)).at(-1) ?? 0) + 1;
   const file = `${path}/${kind}-${n}.md`;
   const text = [
     `${kind} ${n} by ${sender}, ${deps.now().toISOString()}`,

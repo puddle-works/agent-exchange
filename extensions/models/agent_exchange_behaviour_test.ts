@@ -5536,3 +5536,33 @@ Deno.test("Q-AC1: question, decision and receipt write a result their schema acc
     true,
   );
 });
+
+Deno.test("AX757-1: a committed record deleted by hand but not committed is never written over", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "one" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "two" }, s, d);
+  const blob = (await sh(dir, "rev-parse", `HEAD:${H1}/question-2.md`)).trim();
+  await Deno.remove(`${dir}/${H1}/question-2.md`);
+  const asked = await question(
+    { to: "factory", handoff: "h1", text: "three" },
+    s,
+    d,
+  );
+  assertEquals(asked.items[0].record, `${H1}/question-3.md`);
+  assertEquals(await filesIn(dir), [`${H1}/question-3.md`]);
+  assertEquals(
+    (await sh(dir, "rev-parse", `HEAD:${H1}/question-2.md`)).trim(),
+    blob,
+  );
+  assertEquals(await porcelain(dir), ` D ${H1}/question-2.md\n`);
+  // The committed question still counts as one a decision can answer.
+  await decision(
+    { to: "factory", handoff: "h1", question: 2, text: "yes" },
+    s,
+    d,
+  );
+  assertEquals(await filesIn(dir), [`${H1}/decision-1.md`]);
+});

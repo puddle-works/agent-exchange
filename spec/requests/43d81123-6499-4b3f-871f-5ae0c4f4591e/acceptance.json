@@ -11,7 +11,8 @@
     {
       "id": "AC2",
       "tests": [
-        "Q-AC2: the next record gets the next number, and no existing file is overwritten"
+        "Q-AC2: the next record gets the next number, and no existing file is overwritten",
+        "AX757-1: a committed record deleted by hand but not committed is never written over"
       ]
     },
     {
