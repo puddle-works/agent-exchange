@@ -1,0 +1,82 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.27.6",
+  "reviewedAt": "2026-12-27T19:54:02Z",
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. I read agent_exchange.ts and queue.ts in full and the whole 31a5c23..ff3fdb0 diff. The delta adds no setting, argument or credential path. bfd8269 (#233 L-1, L-2) changes only the repo argument's description (agent_exchange.ts:182), ADR-0012 and tests: SECRET_KEY (:2225-2226) is unchanged and already matches api_key, api-key, apikey, password and passwd, so the new wording is true. repoCredentials still runs before the one-line check, and neither refusal repeats the value (:2278-2291). The docs secret check now also catches https://docker:<password>@host and the npm, jsr and mailto forms (behaviour_test, 'the README and docs write no name:secret@host form'). exec's new message (:407-416) holds the program name, the limit, the exit code and the program's own stderr, never its arguments, so a prompt or a captureAs address passed as an argument is not repeated by it. A search of the added lines for e-mail, token and home-path shapes found only the four s3cret@host.example test strings. Carried low L-D (Y816 b): no test checks that the code refuses api-key, apikey or passwd keys; my mutant narrowing the regex to api_key passed all 243 tests. I did not run git-history-secrets, because this review runs no swamp, and the kit holds no result of it for this head."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. There is no context.logger or console call in agent_exchange.ts or queue.ts (searched at ff3fdb0); every message is an answer text or an error. The delta changes one message: a run stopped by its bound now has stderr '<program>: stopped at its N s limit (exit C)', followed by what the program wrote to stderr (:407-416). leadOn adds ' within N s (startTimeoutMs)' for code -1 (:2982-2984), so a lead start that runs out of time names the limit and the setting to raise, which 2026.12.27.3 to .5 did not do on a real stop. Both numbers come from the same startLimit (:2939, :2960). <program> is hcBin as configured, so the message shows a full path if the owner set one; that was already so for a program that can't start. Texts are still cut to 300 or 400 characters by the callers. Carried low L-A (Y816 b): in the case described under error-handling, the message can blame the limit for a failure the limit did not cause."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. I traced every caller of exec and each place that reads a run's code. exec (:385-428) returns -1 when its own bound fired and the exit code is not 0; it keeps a program's own 143, takes a stopped run that still exits 0 as it is, and still returns -1 for a program that can't start. Only two places test for -1: leadOn's limit text (:2982) and markBuilding's 'may not have moved' (:1617), and both are now right for a real stop. The others test for 0, 1 (git config, :573), 3 (hc get) or REFUSED 125, and none tests for 143, so the change from 143 to -1 breaks no caller. A stopped hc wait now really gives 'hc wait failed (exit -1)', as README.md:494, ADR-0015 and docs/herdr-commands.md already said. The rollback paths (commitRecords, commitReplacing, commitLeadRecord) treat -1 as they treated 143. Carried low L-A (Y816 b): bound.aborted is read after output() resolves (:404-407), and output() also waits for stdout and stderr to close, so a program that fails at once but leaves a child holding its pipes past the bound is reported as stopped at its limit. I confirmed this from the code; the earlier review showed it with a probe, and it is not shown to happen with the real hc."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. I ran the repo's suite on a fresh clone at ff3fdb0 with the Makefile's flags, no network and an empty environment (Deno 2.9.9, git 2.55.0; CI pins Deno 2.9.7): 243 passed, 0 failed. The .claude hook tests also pass, 2 of 2, and deno check passes for both models. The S-AC2 tests now run stand-in hc programs through the real exec and stop them, so they no longer rest on a stand-in that returns -1 itself. I ran the suite against eight mutants of my own. Five were caught: removing the timeout branch (3 tests fail), treating exit 0 as stopped, treating any exit 143 as stopped, naming the limit for a program's own 143, and an upgrade to .6 that drops the settings. Three survived all 243 tests. Carried low L-C (Y816 b): counting only exit 143 as stopped survives, because no stand-in exits with another non-zero code when stopped. Carried low L-D (Y816 b): narrowing the secret-key regex to api_key survives. The third, realDeps ignoring the caller's bound for hc (:614-615), predates this release: the tests replace deps.hc, so nothing checks that startTimeoutMs reaches the real hc call; I checked that wiring by reading it. deno fmt --check lists 10 unformatted files, none packaged and none changed in this delta; deno lint reports one existing unused variable in a test (behaviour_test:4193). No real hc, herdr-app or swamp was run."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. The delta adds no write, record or retry. New records are still created with createNew and committed alone, and a failed commit is undone unless the path is in HEAD or git was refused (:718-777). A lead start that runs out of time is ended by name and by label, and 'Nothing was started' is answered (:2968-2985). markBuilding now takes its 'Capture may not have moved' path on a real timeout (:1617), after reading Capture again (:1590-1616), so an unclear move is no longer reported as a plain refusal. Queue steps are unchanged: opening with a key and claiming with a claimKey return the existing job. Known limits, unchanged and documented: a second start phrase sent while the first is still waiting can start a second lead (README.md, 'How long a start may take'), and a call killed from outside skips invokeAndParse's cleanup."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. No method, argument name, type, result field or workflow changed. The visible changes are the repo argument's description, the text of a stopped run, and its code, now -1 where it was usually 143, which no result schema exposes as a field. exec is now exported from agent_exchange.ts for the tests; swamp reads only the model export, so this adds no method. I checked README.md:599-637, ADR-0011, ADR-0012, ADR-0016 and docs/herdr-commands.md against the code. The limits, the example answer and the create, edit, validate and run wording agree with each other. That swamp behavior edit stores a bad value, and that validate and every run refuse it, rests on the acceptance run ADR-0016 cites; I did not check it with swamp. Carried low L-B (Y816 b): README.md:607-608 says a stopped run counts as out of time 'however the program ended', but the code (:407), ADR-0016 and docs/herdr-commands.md take a stopped run that exits 0 as an answer."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. exec creates one AbortSignal.timeout per run and passes it to Deno.Command (:392-403), the same timer as before, now held in a variable so it can be read afterwards. The suite passes with Deno's resource and operation checks on, including a 10 s bound on a program that ends at once. Every outside call is bounded: git 10 s, swamp 8 s, hc by hcTimeoutMs (:455-468), herdr-app 3 s. invokeAndParse still kills and removes its agent and deletes its temp folder in finally (:2159-2163), and a failed lead start ends the terminal (:2968-2973). Known limit, unchanged: the bound sends SIGTERM to the direct child only, so a program that ignores it, or a child it started, can outlive the bound, and output() then waits for it. README.md says a process a wrapper script started can outlive the bound. ADR-0016's 'Deno stops the program' is exact only for a direct child that obeys SIGTERM."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. The package holds the two models, ten workflows, README.md, LICENSE, the app definition and docs/hub/grants-queue.yaml (manifest.yaml). Of these, the delta changes only README.md, agent_exchange.ts and the manifest's version. The ADRs, docs/herdr-commands.md, tests and the acceptance map are not packaged. The kit's dry-run output for ff3fdb0 gives HASH OK 7e261295...1fc3, version 2026.12.27.6, public, with the missing review report as its only warning and deno-command accepted. That acceptance is justified at :394: arguments are passed as an array, never through a shell. I did not recompute the hash or run any swamp gate, and the kit holds no hidden-text-check, prose-term-lint or git-history-secrets result for this head. Carried low L-B (Y816 b) is in the packaged README. Two follow-ups after release: ADR-0016 says 'not yet published' and needs a status update, and the README's link to ADR-0016 on main works only once this branch is on main."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. No schema's rules changed; only the repo description text did (:182). startTimeoutMs stays a whole number from 10000 to 600000 (:75-78), and the test 'S-AC3' covers both ends. Names, handoffs, terminals and commit IDs are checked by pattern (NAME, ADDRESS, FULL_COMMIT) before use in a path or a command, and queue.ts limits the length of every free text and the number of named values. Existing notes, unchanged: reviewRound's round is a plain number with its whole-number rule in code (:2264), and z.coerce on startTimeoutMs also accepts numeric text, still within the range."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. No resource changed. Both agent_exchange.ts resources and both queue.ts resources keep lifetime 'infinite' with garbageCollection 20 (agent_exchange.ts:3545-3553, queue.ts model.resources). That suits them: the exchange's lasting records are Git commits, result and response are answers under fixed names, and each queue job is one named record saved again at each step. The delta stores no new data; a stopped run's message goes only into an answer or error text."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. No method was added or removed. Handoffs can be opened, claimed, closed, cancelled and listed; questions, decisions, receipts, and review requests and verdicts are create-only by design, because the exchange's history is only added to (ADR-0010, ADR-0012). A lead can be started, reported by terminals and ended through cancel with stopLead. The queue has open, claim, heartbeat, close and list. The delta changes how a stopped run is reported inside these methods, not what they cover."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. No preflight changed. leadOn still checks the settings, the handoff's state and facts, Capture's status and agreed version, uncommitted changes to the lead record, and any live lead, all before hc run (:2843-2935). reviewRound checks the name, round, commit, repo, prompt and template, and an existing record, before it writes anything (:2263-2318). The exchange's git refuses to run when the exchange has hooks of its own (:555-600). The delta corrects the documentation of one preflight: a startTimeoutMs outside the range is refused at create, validate and every method run, not by swamp behavior edit. Carried note AX777-6 is about that check at run time: ADR-0016 records that acceptance saw every method run refuse a bad value. I did not verify it, because no swamp was run."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. No instance, terminal or record name changed. The model writes 'result' and 'response'; the queue writes 'job-<uuid>' and 'result-<method>'. None is swamp's reserved name 'latest'. Agents are named ax-<8 random letters or digits> and leads factory-lead-<N>-<8> (:625-631, :2940). Handoff and request names must match NAME and may not contain '..' (:635-650), so they cannot leave the exchange folder. The bundled workflows expect the instances agent-exchange-model and agent-exchange-queue, as before."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. The delta adds no read of swamp data, Git or files. exec now also reads the abort state of its own timer. Capture is read through swamp data query for its request records and through Capture's own methods, and storedRequests parses the answer with a schema and fails clearly on anything else (:1402-1426). withoutEmails empties every email field before a spec is committed to the exchange (:1478-1487). The queue reads only its own jobs, and stops on a saved job it can't read rather than skipping it (queue.ts readJobs)."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "Release 2026.12.27.6, head ff3fdb08c3d9b4157c3a35cc238fda66145f0116, content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3. manifest.yaml:3 and model.version (:3441) are both 2026.12.27.6. A new upgrade entry to .6 (:3535) returns the settings unchanged, which is right because no setting was added or changed; it follows .5 with no gap. Tests check the full list of versions and that settings survive, and my mutant that dropped the settings in the .6 entry was caught. queue.ts is unchanged at 2026.12.24.2, so it needs no entry. The release sits directly on main 31a5c23, which holds the .5 review report, through bfd8269 and ff3fdb0. This report covers only content hash 7e261295bff57b28299be6051719d68e12c1f92f23b9d355fd70085505411fc3 at ff3fdb0."
+    }
+  ]
+}
