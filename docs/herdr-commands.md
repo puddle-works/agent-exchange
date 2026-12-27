@@ -34,8 +34,10 @@ at the bound shown. Words in `<angle brackets>` are filled in by the method.
 `invokeAndParse` fails a turn on a blocked agent at the first `hc wait` that
 says `blocked`, which is at its 30 s check-in at the latest (plus hc's own lag).
 A wait hc doesn't answer at all is cut at 35 s and fails the turn as "hc wait
-failed (exit -1)", not as blocked. Either way `hc read`, `hc kill` and `hc rm`
-then take up to 3 s each: the turn fails within 44 s. `reviewRound` adds one
-`hc get` (3 s), so a review round reports it within 47 s
+failed (exit -1)", not as blocked. A `blocked` answer is followed by `hc read`,
+`hc kill` and `hc rm`, up to 3 s each; a cut wait goes straight to `hc kill` and
+`hc rm`. The turn fails within 44 s: a `blocked` answer just inside the wait's
+35 s, then the three calls. `reviewRound` adds one `hc get` (3 s), so a review
+round reports it within 47 s
 ([ADR-0015](adr/0015-a-blocked-agent-is-reported-within-44-seconds.md)). These
 hold as long as each call stops at its bound: a call is stopped with SIGTERM.

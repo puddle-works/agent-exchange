@@ -491,14 +491,15 @@ leaves `items` empty. `reviewRound` writes `round` (see
   fails within 44 s at worst.** If hc doesn't end a wait when the agent becomes
   blocked, that wait still answers `blocked` at its 30 s check-in (plus hc's own
   lag). A wait hc doesn't answer at all is cut at 35 s and fails the turn as an
-  hc failure ("hc wait failed (exit -1)"), not as blocked. Either way the screen
-  read, `hc kill` and `hc rm` then take up to 3 s each before the turn fails:
-  35 + 3 + 3 + 3 = 44 s. A review round (`reviewRound`) adds one `hc get` of up
-  to 3 s to check the reviewer is gone, so a blocked reviewer is reported within
-  47 s. Both are under a minute. Until 2026.12.27.5 the check-in was 60 s, a
-  worst case of 74 s; a live test measured 60.06 s, so the owner had it brought
-  well under a minute (Y739 a). A turn makes one hc wait call per 30 s it runs
-  (it was one per minute)
+  hc failure ("hc wait failed (exit -1)"), not as blocked. A `blocked` answer is
+  followed by the screen read, `hc kill` and `hc rm`, up to 3 s each; a cut wait
+  goes straight to `hc kill` and `hc rm`. The worst case is a `blocked` answer
+  just inside the wait's 35 s: 35 + 3 + 3 + 3 = 44 s. A review round
+  (`reviewRound`) adds one `hc get` of up to 3 s to check the reviewer is gone,
+  so a blocked reviewer is reported within 47 s. Both are under a minute. Until
+  2026.12.27.5 the check-in was 60 s, a worst case of 74 s; a live test measured
+  60.06 s, so the owner had it brought well under a minute (Y739 a). A turn
+  makes one hc wait call per 30 s it runs (it was one per minute)
   ([ADR-0015](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0015-a-blocked-agent-is-reported-within-44-seconds.md)).
   The exact hc and herdr-app commands this package runs, and the fields it reads
   from them, are in

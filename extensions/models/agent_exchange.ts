@@ -578,10 +578,11 @@ export function exchangeGit(dir: string, gitBin = "git"): Exec {
 }
 
 /**
- * How often a turn's `hc wait` checks in, in seconds. A blocked agent whose
- * wait hc doesn't end is reported after this, plus the wait's 5 s margin and
- * the 3 s each for the screen read, kill and rm: 44 s at worst (Y739 a,
- * ADR-0015). It was 60 s, a 74 s worst case.
+ * How often a turn's `hc wait` checks in, in seconds. hc answers `blocked` by
+ * the check-in; the wait's bound is the check-in plus 5 s. A `blocked` answer
+ * is then followed by the screen read, kill and rm at 3 s each (a wait cut at
+ * its bound by kill and rm only): 44 s at worst (Y739 a, ADR-0015). It was
+ * 60 s, a 74 s worst case.
  */
 const WAIT_SECONDS = 30;
 
