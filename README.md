@@ -339,17 +339,18 @@ version 2.
 
 ### Settings
 
-| Setting          | What it is                                                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `exchangeDir`    | Absolute path of the agent exchange Git repo, such as `~/git/agent-exchange` expanded.                                                                            |
-| `captureRepoDir` | Absolute path of the swamp repo that runs Capture (the desk).                                                                                                     |
-| `captureAs`      | Your email in Capture's people list; Capture's `export_outcome_spec` and `list_requests` run as this person. It is never written to the exchange.                 |
-| `sender`         | The exchange name handoffs come from, such as `capture`: they are written under `in/from-<sender>/`, and other records under `workspaces/<sender>/out/<sender>/`. |
-| `hcBin`          | The herdr-core binary or its `hc` alias.                                                                                                                          |
-| `agentTemplate`  | The hc template `invokeAndParse` starts: `claude-reviewer` (its verdict is committed to the exchange) or `claude-worker`.                                         |
-| `agentCwd`       | Working directory the Herdr agent starts in.                                                                                                                      |
-| `leadTemplate`   | The hc lead template `startLead` starts, such as `claude-lead`. Optional: leave it unset if you don't start leads; `startLead` then refuses and names it.         |
-| `leadCwd`        | The builder's folder the factory lead starts in, such as `~/dev/builder-workbench` expanded. Optional, as `leadTemplate` is.                                      |
+| Setting          | What it is                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `exchangeDir`    | Absolute path of the agent exchange Git repo, such as `~/git/agent-exchange` expanded.                                                                              |
+| `captureRepoDir` | Absolute path of the swamp repo that runs Capture (the desk).                                                                                                       |
+| `captureAs`      | Your email in Capture's people list; Capture's `export_outcome_spec` and `list_requests` run as this person. It is never written to the exchange.                   |
+| `sender`         | The exchange name handoffs come from, such as `capture`: they are written under `in/from-<sender>/`, and other records under `workspaces/<sender>/out/<sender>/`.   |
+| `hcBin`          | The herdr-core binary or its `hc` alias.                                                                                                                            |
+| `agentTemplate`  | The hc template `invokeAndParse` starts: `claude-reviewer` (its verdict is committed to the exchange) or `claude-worker`.                                           |
+| `agentCwd`       | Working directory the Herdr agent starts in.                                                                                                                        |
+| `leadTemplate`   | The hc lead template `startLead` starts, such as `claude-lead`. Optional: leave it unset if you don't start leads; `startLead` then refuses and names it.           |
+| `leadCwd`        | The builder's folder the factory lead starts in, such as `~/dev/builder-workbench` expanded. Optional, as `leadTemplate` is.                                        |
+| `startTimeoutMs` | How long a lead's start may take before it is given up, in milliseconds, from 10000 to 600000. Optional: unset means 60000 (60 s). See "How long a start may take". |
 
 The app's settings are also listed, none of them secret, in
 `agent-exchange.app-definition.json` (`puddleworks.dev/app-definition/v1`),
@@ -561,23 +562,46 @@ leaves `items` empty.
   `hc run --bg --json --no-parent --name factory-lead-<N>-<random> --cwd <leadCwd> --label role=lead --label handoff=request-<N>-v<V> <leadTemplate> "<task>"`,
   whose task is "You are factory. The exchange is <exchangeDir>. Your brief is
   <syn.md>. Use factory as the project name under out/." followed by the owner's
-  go-ahead to build. That call has 10 s. It never waits for, ends or answers the
-  lead. It commits the lead record by itself; the new lead may write the same
-  record as it claims, so git's `index.lock` and a record the lead has written
-  but not yet committed are retried (3 times, 1 s apart), and a record already
-  committed naming this lead counts as recorded. A record that still names this
-  lead but isn't committed after the retries is committed by startLead itself.
+  go-ahead to build. That call has `startTimeoutMs`, 60 s unless you set it (see
+  below). It never waits for, ends or answers the lead. It commits the lead
+  record by itself; the new lead may write the same record as it claims, so
+  git's `index.lock` and a record the lead has written but not yet committed are
+  retried (3 times, 1 s apart), and a record already committed naming this lead
+  counts as recorded. A record that still names this lead but isn't committed
+  after the retries is committed by startLead itself.
 
   **How long a phrase takes.** Normally about 3 s, well inside puddlerouter's 15
   s. Every call is bounded: Capture's read 8 s, its `start_building` after a
-  claim 8 s, the `hc ls` and each `hc get` 3 s, `hc run` 10 s, the whole tab
-  step 3 s, a dialog's screen read 3 s, and `hc kill` and `hc rm` when a lead is
-  ended 3 s each. The bound stops the program it starts; if `hc` is a wrapper
-  script, a process it started itself can outlive the bound. So a slow `hc`,
-  swamp or herdr-app can still push one phrase past 15 s. Nothing unsafe
-  follows: a cut before `hc run` has started nothing, and a lead cut after it
-  carries the handoff label, so the next phrase finds it
+  claim 8 s, the `hc ls` and each `hc get` 3 s, `hc run` up to `startTimeoutMs`
+  (60 s unless set), the whole tab step 3 s, a dialog's screen read 3 s, and
+  `hc kill` and `hc rm` when a lead is ended 3 s each. The bound stops the
+  program it starts; if `hc` is a wrapper script, a process it started itself
+  can outlive the bound. So a slow `hc`, swamp or herdr-app can still push one
+  phrase past 15 s. Nothing unsafe follows: a cut before `hc run` has started
+  nothing, and a lead cut after it carries the handoff label, so the next phrase
+  finds it
   ([ADR-0003](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0003-startlead-bounds-and-record-cleanup.md)).
+
+  **How long a start may take.** Herdr is sometimes slow to confirm that a lead
+  has started: one start took 10.3 s and worked, and the old fixed limit of 10 s
+  ended ten such starts in late December. So the limit is now the
+  `startTimeoutMs` setting, 60 s when it isn't set, and you can set anything
+  from 10 s to 10 minutes. A start Herdr confirms in time gets its tab and lead
+  record as before. A start it doesn't confirm in time is ended and removed, and
+  the answer names the limit, such as "hc couldn't start a lead on request-42-v1
+  within 60 s (startTimeoutMs): …". To give starts two minutes:
+
+  ```bash
+  swamp behavior edit agent-exchange-model
+  # under globalArguments, add:  startTimeoutMs: 120000
+  ```
+
+  A value below 10000 or above 600000 is refused when the instance is created or
+  edited. **A slow start can outlast the phrase.** puddlerouter waits 15 s for a
+  phrase's answer, so with a start that takes longer, it may stop waiting and
+  show no answer. The lead still starts and gets its record and tab, and saying
+  the phrase again names the live lead and starts nothing
+  ([ADR-0011](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0011-a-lead-start-may-take-60-seconds.md)).
 
   **The tab.** Once the record is committed, the lead's terminal gets its own
   tab: `herdr-app do terminal.keep --terminal <address> --place tab`, then
@@ -666,7 +690,8 @@ swamp model create @puddleworks/agent-exchange agent-exchange-model \
 ```
 
 On a desk that already has `agent-exchange-model`, add the two lead settings
-with `swamp behavior edit agent-exchange-model` (under `globalArguments`).
+with `swamp behavior edit agent-exchange-model` (under `globalArguments`). Add
+`startTimeoutMs` there too only if 60 s for a lead's start doesn't suit you.
 
 Capture's review and stand-in workflows take the agent behavior as an input.
 Give them their own instances, `agent-exchange-reviewer`
