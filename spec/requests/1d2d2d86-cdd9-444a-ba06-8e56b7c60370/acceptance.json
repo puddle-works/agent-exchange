@@ -4,19 +4,23 @@
       "id": "AC1",
       "tests": [
         "RR-AC1: reviewRound commits the request record before the reviewer starts, then a verdict naming it, the repo and the commit",
-        "RR-AC1: a failing answer is committed as verdict: FAIL, as invokeAndParse maps it"
+        "RR-AC1: a failing answer is committed as verdict: FAIL, as invokeAndParse maps it",
+        "RR-AC1: the verdict comes from the reply, so a verdict file gone after its commit still counts"
       ]
     },
     {
       "id": "AC2",
       "tests": [
-        "RR-AC2: a second run for the same request and round is refused before anything starts"
+        "RR-AC2: a second run for the same request and round is refused before anything starts",
+        "RR-AC2: a round whose record is committed but gone from disk is refused before anything starts",
+        "RR-AC2: a round whose committed record git can't check is refused"
       ]
     },
     {
       "id": "AC3",
       "tests": [
-        "RR-AC3: a short commit ID, a branch name or a bad input is refused and nothing is written"
+        "RR-AC3: a short commit ID, a branch name or a bad input is refused and nothing is written",
+        "RR-AC3: a repo named without credentials is accepted as given"
       ]
     },
     {

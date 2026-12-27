@@ -707,10 +707,25 @@ in a new commit and run the next round on that commit.
 **It refuses before writing or starting anything** when the commit isn't a full
 40-character commit ID (a short ID such as `06a1cea` or a branch name such as
 `main`), the request name isn't lowercase letters, digits, `.`, `_` or `-`, the
-round isn't a whole number from 1, the repo is empty, runs over more than one
-line or is a URL with a user name or password in it, the prompt is empty, or the
-instance's `agentTemplate` isn't a reviewer. It also refuses a round that
-already has a request record, so each round runs once.
+round isn't a whole number from 1, the repo is empty or runs over more than one
+line, the prompt is empty, or the instance's `agentTemplate` isn't a reviewer.
+It also refuses a round that already has a request record, on disk or in the
+exchange's last commit, so each round runs once.
+
+**A repo name with credentials in it is refused**, so none reach the record or
+the reviewer. These forms are caught:
+
+- a URL with a user name, with or without a password, such as
+  `https://user:password@host/path` or `https://token@host/path`;
+- a user name and password without a scheme: `user:password@host`, or scp-style
+  `user:password@host:path`;
+- a query or fragment key that holds a secret, such as `token=`,
+  `access_token=`, `private_token=`, `client_secret=`, `password=`, `api_key=`,
+  `authorization=` or `X-Amz-Signature=`, in any case.
+
+A plain SSH address such as `git@github.com:puddle-works/agent-exchange.git` has
+no password and is accepted. A secret in any other shape, such as one in the
+path, is not detected.
 
 **A failed round keeps its record and commits no verdict.** If the reviewer's
 reply fails or isn't JSON, or its verdict can't be committed, the answer says
@@ -722,8 +737,11 @@ reviewer is gone.
 The `result` resource's `round` holds `request`, `round`, `repo`, `commit`,
 `requestRecord`, `requestCommit`, `terminal`, then `verdict`, `verdictFile` and
 `verdictCommit`, or `failed`, and `reviewerGone` (true, false, or null when hc
-couldn't be asked). Run it on a reviewer instance, such as Capture's
-`agent-exchange-reviewer`:
+couldn't be asked). `verdict` is taken from the reply with the same mapping the
+committed file starts with. The verdict file's name is built from the round's
+labels and cut at 80 characters before its time, so it may end part way through
+the commit ID; `round.verdictFile` in the result is its exact path. Run it on a
+reviewer instance, such as Capture's `agent-exchange-reviewer`:
 
 ```bash
 swamp behavior run agent-exchange-reviewer reviewRound --repo-dir ~/dev/puddleworks-desk \

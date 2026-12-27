@@ -24,14 +24,24 @@ It answers Capture request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1
 - Before anything is written it refuses: a request name that isn't lowercase
   letters, digits, `.`, `_` or `-`; a round that isn't a whole number from 1; a
   commit that isn't a full 40-character lowercase hex ID (so short IDs and
-  branch names); a repo that is empty, spans lines, or is a URL with a user name
-  or password; an empty prompt; and an `agentTemplate` without `reviewer` in its
-  name, since only a reviewer's verdict is committed.
+  branch names); a repo that is empty, spans lines or carries credentials; an
+  empty prompt; and an `agentTemplate` without `reviewer` in its name, since
+  only a reviewer's verdict is committed.
+- A repo carries credentials (Y765 AX-27-4 a) when it is a URL with any user
+  name in its authority (`scheme://user@host`, with or without a password), when
+  it has a user name and password with no scheme (`user:password@host`, or
+  scp-style `user:password@host:path`), or when a query or fragment key names a
+  secret: any key containing `token`, `secret`, `password` or `passwd`,
+  `api_key`, `auth` (not `author`), `signature` or `credential`, in any case,
+  such as `token=`, `access_token=` and `private_token=`. An scp-style
+  `user@host:path` with no password passes; secrets in other shapes are not
+  detected.
 - It commits
   `workspaces/<sender>/out/<sender>/<request>-round-<n>-review-request.md` alone
   first. The record holds the request, round, repo, commit, template, time and
-  prompt. A record already there, committed or not, refuses the round before
-  anything starts.
+  prompt. A record already there refuses the round before anything starts: one
+  on disk, committed or not, or one in the exchange's last commit that was
+  removed from disk. A `git cat-file` that git refuses also refuses the round.
 - The reviewer's prompt is the caller's prompt plus a line naming the round, the
   repo, the commit and the record. The run's tags are the request, round, repo,
   commit and record, so the verdict file `invokeAndParse` commits names all
@@ -43,7 +53,9 @@ It answers Capture request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1
 - A refused round throws, since nothing was written. Once the record is
   committed, the round always answers: a reply that fails or doesn't parse, or a
   verdict whose commit fails, is given in `round.failed`, the record stays and
-  no verdict is committed.
+  no verdict is committed. `round.verdict` comes from the reply, with the
+  mapping the committed file was written with, so a verdict file that is gone
+  from disk after its commit still counts.
 
 ## Consequences
 
@@ -52,6 +64,7 @@ It answers Capture request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1
 - A failed round leaves its record, so running the same round again is refused.
   The caller starts the next round number; the failed round stays in history.
 - The verdict file's name comes from the tags, as for every `invokeAndParse`
-  verdict, so it is long and cut at 80 characters before its time.
+  verdict, so it is long and cut at 80 characters before its time;
+  `round.verdictFile` gives its exact path.
 - Credentials in the prompt can't be detected; the method describes the prompt
   as written as given and says to put none in it.

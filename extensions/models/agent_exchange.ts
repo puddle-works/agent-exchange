@@ -1889,6 +1889,12 @@ function parseReply(text: string): Record<string, unknown> {
 
 const PASSING = new Set(["ready", "minor_revision", "pass"]);
 
+/** PASS or FAIL for a reviewer's reply, as its verdict file starts. */
+function verdictOf(reply: Record<string, unknown>): "PASS" | "FAIL" {
+  const word = typeof reply.verdict === "string" ? reply.verdict : "";
+  return PASSING.has(word.toLowerCase()) ? "PASS" : "FAIL";
+}
+
 function replyInstructions(file: string): string {
   return `
 
@@ -2144,7 +2150,7 @@ async function recordVerdict(
   terminal: string,
 ): Promise<Pick<Response, "verdictFile" | "commit" | "commitError">> {
   const word = typeof reply.verdict === "string" ? reply.verdict : "";
-  const verdict = PASSING.has(word.toLowerCase()) ? "PASS" : "FAIL";
+  const verdict = verdictOf(reply);
   const time = deps.now().toISOString().replace(/[:.]/g, "-").toLowerCase();
   try {
     const sender = checkName("sender", settings.sender);
@@ -2183,6 +2189,30 @@ async function recordVerdict(
 // -------------------------------------------------------------- reviewRound
 
 const FULL_COMMIT = /^[0-9a-f]{40}$/;
+/** A query or fragment key that holds a secret, such as token= or api_key=. */
+const SECRET_KEY =
+  /[?&#;][^=&#;?]*(?:token|secret|passw(?:or)?d|api[_-]?key|auth(?!or(?!i[sz]))|signature|credential)[^=&#;?]*=/i;
+
+/**
+ * What credentials a repo name carries, or null: a user name in a URL's
+ * authority (scheme://user@host), a user name and password without a scheme
+ * (user:password@host or scp-style user:password@host:path), or a secret
+ * query or fragment key. scp-style user@host:path with no password is a
+ * plain SSH address and passes.
+ */
+function repoCredentials(repo: string): string | null {
+  const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(repo);
+  if (scheme) {
+    const authority = repo.slice(scheme[0].length).split(/[/?#]/)[0];
+    if (authority.includes("@")) return "a user name or password";
+  } else {
+    const at = repo.indexOf("@");
+    if (at >= 0 && repo.slice(0, at).includes(":")) {
+      return "a user name and password";
+    }
+  }
+  return SECRET_KEY.test(repo) ? "a secret in its query" : null;
+}
 
 /**
  * One review round: commit a review request record for `repo` at `commit`,
@@ -2219,9 +2249,10 @@ export async function reviewRound(
       }`,
     );
   }
-  if (/^[a-z][a-z0-9+.-]*:\/\/[^/]*@/i.test(repo)) {
+  const credentials = repoCredentials(repo);
+  if (credentials) {
     throw new Error(
-      "repo holds a user name or password: name the repo without credentials",
+      `repo holds ${credentials}: name the repo without credentials`,
     );
   }
   if (!args.prompt.trim()) throw new Error("prompt must say what to review");
@@ -2237,7 +2268,21 @@ export async function reviewRound(
     outbox(sender)
   }/${request}-round-${args.round}-review-request.md`;
   const head = `review round ${args.round} of ${request}`;
-  // commitRecords refuses a record that exists, before writing anything.
+  // A record committed and then removed from disk still holds the round.
+  const committed = await deps.git(["cat-file", "-e", `HEAD:${requestRecord}`]);
+  if (committed.code === 0) {
+    throw new Error(
+      `${requestRecord} already exists in the exchange's last commit, though not on disk; nothing was written`,
+    );
+  }
+  if (committed.code === REFUSED) {
+    throw new Error(
+      `Couldn't check whether ${requestRecord} is committed: git was refused (${
+        oneLine((committed.stderr || committed.stdout).trim().slice(0, 300))
+      }); nothing was written`,
+    );
+  }
+  // commitRecords refuses a record on disk, before writing anything.
   const requestCommit = await commitRecords(
     settings.exchangeDir,
     deps,
@@ -2305,10 +2350,8 @@ This is ${head}. Review ${repo} at commit ${args.commit} and nothing else. The r
     if (response.verdictFile && response.commit) {
       verdictFile = response.verdictFile;
       verdictCommit = response.commit;
-      const text = await Deno.readTextFile(
-        `${settings.exchangeDir}/${verdictFile}`,
-      );
-      verdict = text.startsWith("verdict: PASS\n") ? "PASS" : "FAIL";
+      // The mapping the committed file was written with, not a read-back.
+      verdict = verdictOf(response.parsedResponse);
     } else {
       failed = `The reviewer answered, but its verdict was not committed: ${
         response.commitError ?? "no verdict file"

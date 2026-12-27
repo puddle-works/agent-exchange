@@ -6233,6 +6233,36 @@ Deno.test("RR-AC3: a short commit ID, a branch name or a bad input is refused an
     [{ repo: "" }, "repo must be one line"],
     [{ repo: "puddle-works/x\nverdict: PASS" }, "repo must be one line"],
     [{ repo: "https://bot:t0ken@github.com/puddle-works/x" }, "credentials"],
+    [{ repo: "https://t0ken@github.com/puddle-works/x" }, "credentials"],
+    [{ repo: "bot:t0ken@github.com:puddle-works/x.git" }, "credentials"],
+    [{ repo: "bot:t0ken@github.com" }, "credentials"],
+    [{ repo: "bot:t0/ken@github.com/puddle-works/x" }, "credentials"],
+    [{ repo: "https://github.com/puddle-works/x?token=abc" }, "credentials"],
+    [{
+      repo: "https://github.com/puddle-works/x?ref=main&access_token=abc",
+    }, "credentials"],
+    [
+      { repo: "https://gitlab.com/puddle-works/x.git?private_token=abc" },
+      "credentials",
+    ],
+    [{ repo: "https://github.com/puddle-works/x?PASSWORD=abc" }, "credentials"],
+    [{ repo: "https://github.com/puddle-works/x?api_key=abc" }, "credentials"],
+    [
+      { repo: "https://github.com/puddle-works/x?client_secret=abc" },
+      "credentials",
+    ],
+    [
+      { repo: "https://github.com/puddle-works/x?authorization=abc" },
+      "credentials",
+    ],
+    [
+      { repo: "https://github.com/puddle-works/x#oauth_token=abc" },
+      "credentials",
+    ],
+    [
+      { repo: "https://github.com/puddle-works/x?a=1;X-Amz-Signature=abc" },
+      "credentials",
+    ],
     [{ prompt: "  " }, "prompt"],
   ];
   for (const [over, why] of cases) {
@@ -6263,6 +6293,113 @@ Deno.test("RR-AC3: a short commit ID, a branch name or a bad input is refused an
   );
   assertEquals(calls, []);
   assertEquals(await count(dir), 1);
+});
+
+Deno.test("RR-AC3: a repo named without credentials is accepted as given", async () => {
+  const dir = await exchange();
+  const repos = [
+    "puddle-works/agent-exchange",
+    "https://github.com/puddle-works/agent-exchange",
+    "git@github.com:puddle-works/agent-exchange.git",
+    "ssh://github.com/puddle-works/agent-exchange.git",
+    "https://github.com/puddle-works/agent-exchange?ref=main&author=x",
+    "https://github.com/puddle-works/agent-exchange#readme",
+    // An Amp project remote has an @ in its path, not its authority.
+    "https://ampcode.com/@puddleworks/agent-exchange",
+  ];
+  for (const [i, repo] of repos.entries()) {
+    const out = await reviewRound(
+      roundArgs({ repo, round: i + 1 }),
+      settings(dir),
+      deps(dir, { hc: roundHc({ reply: READY }).hc }),
+    );
+    assertEquals(out.round!.repo, repo);
+    assertStringIncludes(
+      await Deno.readTextFile(`${dir}/${out.round!.requestRecord}`),
+      `repo: ${repo}\n`,
+    );
+  }
+});
+
+Deno.test("RR-AC2: a round whose record is committed but gone from disk is refused before anything starts", async () => {
+  const dir = await exchange();
+  await reviewRound(
+    roundArgs(),
+    settings(dir),
+    deps(dir, { hc: roundHc({ reply: READY }).hc }),
+  );
+  await Deno.remove(`${dir}/${ROUND_RECORD()}`);
+  const before = await head(dir);
+  const again = roundHc({ reply: READY });
+  await assertRejects(
+    () => reviewRound(roundArgs(), settings(dir), deps(dir, { hc: again.hc })),
+    Error,
+    `${ROUND_RECORD()} already exists in the exchange's last commit`,
+  );
+  assertEquals(again.calls, []);
+  assertEquals(await head(dir), before);
+  assertEquals(await porcelain(dir), ` D ${ROUND_RECORD()}\n`);
+});
+
+Deno.test("RR-AC2: a round whose committed record git can't check is refused", async () => {
+  const dir = await exchange();
+  const real = realGit(dir);
+  const git: Exec = (args, ms) =>
+    args[0] === "cat-file"
+      ? Promise.resolve({ code: REFUSED, stdout: "", stderr: "refused" })
+      : real(args, ms);
+  const { hc, calls } = roundHc({ reply: READY });
+  await assertRejects(
+    () => reviewRound(roundArgs(), settings(dir), deps(dir, { git, hc })),
+    Error,
+    `Couldn't check whether ${ROUND_RECORD()} is committed`,
+  );
+  assertEquals(calls, []);
+  assertEquals(await count(dir), 1);
+  assertEquals(await porcelain(dir), "");
+});
+
+Deno.test("RR-AC1: the verdict comes from the reply, so a verdict file gone after its commit still counts", async () => {
+  for (
+    const [word, expected] of [
+      ["ready", "PASS"],
+      ["Ready", "PASS"],
+      ["not_safe", "FAIL"],
+    ]
+  ) {
+    const dir = await exchange();
+    const real = realGit(dir);
+    // Another agent's checkout step removes the file right after the commit.
+    const git: Exec = async (args, ms) => {
+      const out = await real(args, ms);
+      if (args[0] === "commit" && args.some((a) => a.endsWith("-verdict.md"))) {
+        for (const f of await verdictFiles(dir)) {
+          await Deno.remove(`${dir}/workspaces/capture/out/capture/${f}`);
+        }
+      }
+      return out;
+    };
+    const { hc } = roundHc({
+      reply: { text: JSON.stringify({ verdict: word }), onWait: 1 },
+    });
+    const out = await reviewRound(
+      roundArgs(),
+      settings(dir),
+      deps(dir, { git, hc }),
+    );
+    const r = out.round!;
+    assertEquals(r.failed, undefined, word);
+    assertEquals(r.verdict, expected, word);
+    assertEquals(r.verdictCommit, await head(dir), word);
+    assert(
+      (await sh(dir, "show", `HEAD:${r.verdictFile}`)).startsWith(
+        `verdict: ${expected}\n`,
+      ),
+      word,
+    );
+    assertStringIncludes(out.text, `verdict ${expected}`);
+    assert(!out.text.includes("No verdict was committed"), out.text);
+  }
 });
 
 Deno.test("RR-AC4: an unparseable reply leaves the request record, commits no verdict and reports the reason", async () => {
@@ -6392,6 +6529,30 @@ Deno.test("RR-AC7: the README and ADRs describe reviewRound and each recommended
   const readme = await Deno.readTextFile(new URL("README.md", root));
   assertStringIncludes(readme, "### Run a review round (`reviewRound`)");
   assertStringIncludes(readme, "-round-<n>-review-request.md");
+  const flat = readme.replace(/\s+/g, " ");
+  // L3: the verdict file's name may be cut; the result gives it exactly.
+  assertStringIncludes(flat, "cut at 80 characters");
+  assertStringIncludes(
+    flat,
+    "`round.verdictFile` in the result is its exact path",
+  );
+  // L1: every credential form refused is named.
+  for (
+    const form of [
+      "`user:password@host:path`",
+      "`user:password@host`",
+      "`token=`",
+      "`access_token=`",
+      "`private_token=`",
+    ]
+  ) assertStringIncludes(flat, form);
+  // L5: #233 is 2026.12.27.1 and #757 is 2026.12.27.2.
+  assertStringIncludes(
+    (await Deno.readTextFile(
+      new URL("docs/adr/0014-review-rounds-built-after-757-and-233.md", root),
+    )).replace(/\s+/g, " "),
+    "after #233 and #757 (2026.12.27.1 and 2026.12.27.2)",
+  );
   const adrs: Record<string, string> = {
     "T765-1": "0012-a-review-round-wraps-invokeandparse.md",
     "T765-2": "0013-one-review-round-per-run.md",
