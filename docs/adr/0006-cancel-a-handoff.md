@@ -45,3 +45,5 @@ it stopped the lead when it didn't.
 - After `stopLead`, the lead record still names the ended terminal. Nothing
   reads it again, because the handoff is cancelled.
 - A new version of the request is handed as a new handoff, as before.
+- `reason` is data (`.meta({ data: true })`), as it is committed as given; see
+  ADR-0010 (Y716 review F3).

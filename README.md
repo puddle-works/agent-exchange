@@ -128,8 +128,9 @@ The exchange is a local Git repo (`exchangeDir`). This extension writes:
   numbered from 1 for each kind. Each starts with a line saying which record it
   is, who wrote it and when, such as `question 2 by factory, <time>`; a decision
   that answers a question has a second line `answers: question-<n>.md`. Then
-  comes the text as given. Only that second line answers a question: the same
-  words inside a decision's text answer nothing.
+  comes the text as given. Only that second line answers a question (with a
+  Windows line end or without): the same words inside a decision's text answer
+  nothing.
 - `workspaces/<sender>/out/<sender>/outcome-spec-<id>.v<version>.json`: the
   exported spec, with every email address left out.
 - `workspaces/<sender>/out/<sender>/<tags>-<time>-verdict.md`: a reviewer's
@@ -215,6 +216,10 @@ handoffs, recipes or leads.
 4. **Close.** The tool closes the job as `done` or `failed`, with a result such
    as a build result's address. The opener, or the holder, can close it as
    `cancelled` instead.
+
+A job's body, its heartbeat's reason and its result are kept exactly as given.
+They are data (`data: true`), so on a swamp that honours that marker any
+`${{ ... }}` in them is never resolved; put no credentials in them.
 
 If a lease runs out without a heartbeat, the job shows as `stale` and the next
 claim takes it, with a new claim id. The old holder's late heartbeat or close is
@@ -431,11 +436,15 @@ leaves `items` empty.
   handoffs both take records. The text is written as given and calls no model,
   so put no credentials in it
   ([ADR-0010](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0010-questions-decisions-and-receipts.md)).
-  `text` is data: the methods mark it so (`data: true`), and swamp then passes
-  any `${{ env.X }}` or `${{ vault.get(...) }}` in it through as those
-  characters instead of resolving them, whichever way it is given. A swamp
-  release from before that marker resolves them; there, add `--literal-inputs`
-  to these calls, which leaves every input in the call as typed.
+  `text` is data: the methods mark it so (`data: true`). On a swamp that honours
+  `data: true`, any `${{ env.X }}` or `${{ vault.get(...) }}` in it passes
+  through as those characters instead of being resolved, whichever input route a
+  caller uses (`--input`, `--input-file`, `--stdin` or the hub). Text written
+  into a behavior definition or a workflow step is the author's and is still
+  resolved. A swamp release from before that marker resolves them; there, add
+  `--literal-inputs` to these calls, which leaves every input in the call as
+  typed. The same holds for `open`'s `body`, `cancel`'s `reason` and the work
+  queue's `body`, `detail` and `result`, which are also kept as given.
 
   For example, a lead working `request-42-v1` asks, the owner decides, and the
   lead says it has the answer:

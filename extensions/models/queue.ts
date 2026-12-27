@@ -54,9 +54,11 @@ export const OpenArgsSchema = z.object({
   by: By,
   queue: Name.describe("The queue to add the job to, such as factory."),
   title: z.string().min(1).max(200).describe("What the job is, in one line."),
+  // body, detail and result are stored as given, so they are data: swamp
+  // never evaluates `${{ ... }}` in them (AX716-F3, ADR-0010).
   body: z.string().max(20_000).default("").describe(
     "What the holder needs to do it.",
-  ),
+  ).meta({ data: true }),
   meta: z.record(MetaKey, z.string().max(500)).refine(
     (m) => Object.keys(m).length <= 20,
     "At most 20 named values.",
@@ -96,7 +98,7 @@ export const HeartbeatArgsSchema = z.object({
   ),
   detail: z.string().max(500).default("").describe(
     "What the agent is doing or waiting for, such as the question on its screen.",
-  ),
+  ).meta({ data: true }),
   leaseSeconds: unsetIfBlank(LeaseSeconds).describe(
     "A new lease length. Leave it out to keep the claim's.",
   ),
@@ -112,7 +114,7 @@ export const CloseArgsSchema = z.object({
   outcome: z.enum(["done", "failed", "cancelled"]),
   result: z.string().max(20_000).default("").describe(
     "What came of it, such as a build result's address or why it failed.",
-  ),
+  ).meta({ data: true }),
 });
 export type CloseArgs = z.infer<typeof CloseArgsSchema>;
 

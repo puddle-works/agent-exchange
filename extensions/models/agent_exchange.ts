@@ -96,7 +96,10 @@ const handoff = z.string().describe(
 export const OpenArgsSchema = z.object({
   to,
   handoff,
-  body: z.string().describe("The brief: what syn.md says."),
+  // Data, as it is committed as given (AX716-F3).
+  body: z.string().describe("The brief: what syn.md says.").meta({
+    data: true,
+  }),
 });
 /** Arguments for `claim`. */
 export const ClaimArgsSchema = z.object({ to, handoff });
@@ -106,7 +109,7 @@ export const CancelArgsSchema = z.object({
   handoff,
   reason: z.string().min(1).max(500).describe(
     "Why the work stops, such as the request being withdrawn in Capture.",
-  ),
+  ).meta({ data: true }),
   stopLead: z.boolean().default(false).describe(
     "End a factory lead that is still live on the handoff. Without it, a live lead stops the cancel.",
   ),
@@ -1155,7 +1158,7 @@ async function unanswered(
     if (q) asked.push(Number(q[1]));
     if (/^decision-[1-9][0-9]*\.md$/.test(base)) {
       const record = await git(deps, ["show", `HEAD:${file}`]);
-      const m = ANSWERS.exec(record.split("\n")[1] ?? "");
+      const m = ANSWERS.exec(record.split(/\r?\n/)[1] ?? "");
       if (m) decided.add(Number(m[1]));
     }
   }

@@ -873,3 +873,23 @@ Deno.test("N3: one claimKey in two queues is two claims", () => {
   assertEquals(other.items[0].title, "b");
   assertEquals(other.items[0].queue, "review");
 });
+
+Deno.test("AX716-F3: a job's body, liveness detail and result are data, as they are stored as given", () => {
+  for (
+    const [name, field] of [
+      ["open", "body"],
+      ["heartbeat", "detail"],
+      ["close", "result"],
+    ] as const
+  ) {
+    const shape = (model.methods[name].arguments as unknown as {
+      shape: Record<
+        string,
+        { meta: () => Record<string, unknown> | undefined }
+      >;
+    }).shape;
+    const meta = shape[field].meta();
+    assertEquals(meta?.data, true, `${name}.${field}`);
+    assert(String(meta?.description).length > 0, `${name}.${field}`);
+  }
+});

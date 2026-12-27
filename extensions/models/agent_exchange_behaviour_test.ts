@@ -5536,6 +5536,49 @@ Deno.test("AX757-2: only a decision's own answers line counts, not one in its te
   assertEquals(answer.items[0].questions, ["question-2.md"]);
 });
 
+Deno.test("AX716-F1: a decision written by hand with CRLF line ends still answers its question", async () => {
+  const dir = await exchange();
+  const s = settings(dir);
+  const d = deps(dir);
+  await open({ to: "factory", handoff: "h1", body: "x" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "a" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "b" }, s, d);
+  await question({ to: "factory", handoff: "h1", text: "c" }, s, d);
+  // Every line ends in CRLF.
+  await handWritten(
+    dir,
+    `${H1}/decision-1.md`,
+    "decision 1 by capture, t\r\nanswers: question-1.md\r\n\r\nyes\r\n",
+  );
+  // Only the answers line ends in \r.
+  await handWritten(
+    dir,
+    `${H1}/decision-2.md`,
+    "decision 2 by capture, t\nanswers: question-2.md\r\n\nyes\n",
+  );
+  const answer = await list({ to: "factory" }, s, d);
+  assertEquals(answer.items[0].questions, ["question-3.md"]);
+});
+
+Deno.test("AX716-F3: open's body and cancel's reason are data too, as they are committed as given", () => {
+  for (
+    const [name, field] of [["open", "body"], ["cancel", "reason"]] as const
+  ) {
+    const shape = (model.methods[name].arguments as unknown as {
+      shape: Record<
+        string,
+        { meta: () => Record<string, unknown> | undefined }
+      >;
+    }).shape;
+    assertEquals(shape[field].meta()?.data, true, `${name}.${field}`);
+  }
+  // The other arguments stay evaluated, so a definition can still fill them.
+  const open = (model.methods.open.arguments as unknown as {
+    shape: Record<string, { meta: () => Record<string, unknown> | undefined }>;
+  }).shape;
+  assertEquals(open.to.meta()?.data, undefined);
+});
+
 Deno.test("AX757-4: question, decision and receipt take their text as data, so swamp never evaluates it", () => {
   for (const name of ["question", "decision", "receipt"] as const) {
     const text = (model.methods[name].arguments as unknown as {
