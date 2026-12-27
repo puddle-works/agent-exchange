@@ -5099,7 +5099,7 @@ Deno.test("AC2: a blocked status ends the turn on the first wait, which is at mo
   assertEquals(calls.some((c) => c[0] === "send"), false);
 });
 
-Deno.test("AC2: a blocked agent is reported within 45 s even when every hc call runs to its bound", async () => {
+Deno.test("AC2: a blocked agent is reported within 44 s even when every hc call runs to its bound", async () => {
   // The instance's real check-in, not a test value.
   const dir = await exchange();
   const waitSeconds = behaviour.deps(settings(dir)).limits.waitSeconds;
@@ -5133,7 +5133,38 @@ Deno.test("AC2: a blocked agent is reported within 45 s even when every hc call 
   // theirs before the turn fails.
   assertEquals(bounded.map(([a]) => a[0]), ["wait", "read", "kill", "rm"]);
   const worst = bounded.reduce((sum, [, ms]) => sum + ms, 0);
-  assert(worst <= 45_000, `worst case ${worst} ms`);
+  assert(worst <= 44_000, `worst case ${worst} ms`);
+});
+
+Deno.test("AC2: a blocked reviewer in a review round is reported within 47 s, with its one more hc get", async () => {
+  const dir = await exchange();
+  const waitSeconds = behaviour.deps(settings(dir)).limits.waitSeconds;
+  const bounded: Array<[string[], number]> = [];
+  const { hc } = roundHc({
+    waits: [{ ...DONE, status: "blocked" }],
+    screen: "Do you trust the files in this folder?\n 1. Yes",
+  });
+  const timed: Exec = (args, ms) => {
+    if (args[0] !== "run") {
+      bounded.push([args, hcTimeoutMs(args, ms, waitSeconds)]);
+    }
+    return hc(args, ms);
+  };
+  const out = await reviewRound(
+    roundArgs(),
+    settings(dir),
+    deps(dir, { hc: timed, limits: { waitSeconds, totalMs: 25 * 60_000 } }),
+  );
+  assertStringIncludes(out.round!.failed!, "waiting at a prompt");
+  assertEquals(bounded.map(([a]) => a[0]), [
+    "wait",
+    "read",
+    "kill",
+    "rm",
+    "get",
+  ]);
+  const worst = bounded.reduce((sum, [, ms]) => sum + ms, 0);
+  assert(worst <= 47_000, `worst case ${worst} ms`);
 });
 
 // ------------------------------------- #233 review round (AX-1 to AX-4)

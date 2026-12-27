@@ -20,17 +20,28 @@ last Consequences bullet of ADR-0008 (Y657 a).
 
 ## Decision
 
-- The check-in is 30 s (Y739 a). One `hc wait` runs at most 30 s, cut at 35 s.
-- The worst case before a blocked agent is reported is the wait's 35 s plus
-  `hc read`, `hc kill` and `hc rm` at 3 s each: 44 s, 16 s under a minute.
-- A test runs a blocked turn with the instance's real check-in, adds up each hc
-  call's bound as the real hc runner applies it, and fails above 45 s. It fails
-  at the old 60 s (74 s).
+- The check-in is 30 s (Y739 a). `hc wait` answers `blocked` at the latest at
+  its 30 s check-in, plus hc's own lag. A wait hc doesn't answer at all is cut
+  at 35 s; that fails the turn as an hc failure ("hc wait failed (exit -1)"),
+  not as blocked.
+- Either way, the turn then reads the screen and runs `hc kill` and `hc rm`, at
+  3 s each, before it fails: `invokeAndParse` fails a turn with a blocked agent
+  within 35 + 3 + 3 + 3 = 44 s, 16 s under a minute.
+- `reviewRound` then runs one `hc get` (3 s) to check the reviewer is gone, so a
+  blocked reviewer in a review round is reported within 47 s, 13 s under a
+  minute.
+- Two tests run a blocked turn and a blocked review round with the instance's
+  real check-in, add up each hc call's bound as the real hc runner applies it,
+  and fail above 44 s and 47 s. At the old 60 s check-in the turn's sum is 74 s.
 
 ## Consequences
 
 - A turn makes one `hc wait` call per 30 s instead of per minute: twice as many
   check-ins on a long turn, each of them cheap.
+- The bounds hold as long as each hc call stops at its bound. A call is stopped
+  with SIGTERM at its bound; an hc that ignores it, or leaves a child holding
+  its output open, could run longer. That was so before this change too, and is
+  for the live check of `docs/herdr-commands.md`.
 - A trust prompt before the first message is still reported as soon as `hc run`
   answers. How long `hc run` takes to answer is hc's own; the `hc run` bound is
   the turn's time left.

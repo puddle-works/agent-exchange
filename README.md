@@ -487,13 +487,18 @@ leaves `items` empty. `reviewRound` writes `round` (see
   from being sent (hc's `first_message.sent` is false) fails the turn as soon as
   `hc run` answers, before any `hc wait`, with hc's reason and the last lines of
   the screen. An agent that `hc wait` reports as `blocked` fails the turn at
-  that wait, and each wait checks in every 30 s. **A blocked agent is reported
-  within 44 s at worst:** if hc doesn't end a wait when the agent becomes
-  blocked, that wait runs its full 30 s (cut at 35 s if hc hangs) before it
-  reports `blocked`, then the screen read, `hc kill` and `hc rm` take up to 3 s
-  each before the turn fails. Until 2026.12.27.5 the check-in was 60 s, a worst
-  case of 74 s; a live test measured 60.06 s, so the owner had it brought well
-  under a minute (Y739 a). A turn makes one more hc call per 30 s it runs
+  that wait, and each wait checks in every 30 s. **A turn with a blocked agent
+  fails within 44 s at worst.** If hc doesn't end a wait when the agent becomes
+  blocked, that wait still answers `blocked` at its 30 s check-in (plus hc's own
+  lag). A wait hc doesn't answer at all is cut at 35 s and fails the turn as an
+  hc failure ("hc wait failed (exit -1)"), not as blocked. Either way the screen
+  read, `hc kill` and `hc rm` then take up to 3 s each before the turn fails:
+  35 + 3 + 3 + 3 = 44 s. A review round (`reviewRound`) adds one `hc get` of up
+  to 3 s to check the reviewer is gone, so a blocked reviewer is reported within
+  47 s. Both are under a minute. Until 2026.12.27.5 the check-in was 60 s, a
+  worst case of 74 s; a live test measured 60.06 s, so the owner had it brought
+  well under a minute (Y739 a). A turn makes one hc wait call per 30 s it runs
+  (it was one per minute)
   ([ADR-0015](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0015-a-blocked-agent-is-reported-within-44-seconds.md)).
   The exact hc and herdr-app commands this package runs, and the fields it reads
   from them, are in
@@ -738,12 +743,14 @@ has a user name before the @: give the plain SSH address or an `https://` URL
 instead. A secret in any other shape, such as one in the path, is not detected,
 so no refusal repeats the repo name it was given.
 
-**A failed round keeps its record and commits no verdict.** If the reviewer's
-reply fails or isn't JSON, or its verdict can't be committed, the answer says
-why and the record stays. Run the next round number to try again. If hc still
-has the reviewer afterwards, the answer says so and gives the `hc kill` and
-`hc rm` that end it; if hc can't be asked, it says that instead of claiming the
-reviewer is gone.
+**A failed round keeps its record and commits no verdict.** A reviewer stuck at
+a prompt fails the round within 47 s at worst: the turn's 44 s (see
+`invokeAndParse`) plus the round's 3 s check that the reviewer is gone. If the
+reviewer's reply fails or isn't JSON, or its verdict can't be committed, the
+answer says why and the record stays. Run the next round number to try again. If
+hc still has the reviewer afterwards, the answer says so and gives the `hc kill`
+and `hc rm` that end it; if hc can't be asked, it says that instead of claiming
+the reviewer is gone.
 
 The `result` resource's `round` holds `request`, `round`, `repo`, `commit`,
 `requestRecord`, `requestCommit`, `terminal`, then `verdict`, `verdictFile` and
