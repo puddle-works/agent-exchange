@@ -489,19 +489,22 @@ leaves `items` empty. `reviewRound` writes `round` (see
   from being sent (hc's `first_message.sent` is false) fails the turn as soon as
   `hc run` answers, before any `hc wait`, with hc's reason and the last lines of
   the screen. An agent that `hc wait` reports as `blocked` fails the turn at
-  that wait, and each wait checks in every 30 s. **A turn with a blocked agent
-  fails within 44 s at worst.** If hc doesn't end a wait when the agent becomes
-  blocked, that wait still answers `blocked` at its 30 s check-in (plus hc's own
-  lag). A wait hc doesn't answer at all is cut at 35 s and fails the turn as an
-  hc failure ("hc wait failed (exit -1)"), not as blocked. A `blocked` answer is
-  followed by the screen read, `hc kill` and `hc rm`, up to 3 s each; a cut wait
-  goes straight to `hc kill` and `hc rm`. The worst case is a `blocked` answer
-  just inside the wait's 35 s: 35 + 3 + 3 + 3 = 44 s. A review round
-  (`reviewRound`) adds one `hc get` of up to 3 s to check the reviewer is gone,
-  so a blocked reviewer is reported within 47 s. Both are under a minute. Until
-  2026.12.27.5 the check-in was 60 s, a worst case of 74 s; a live test measured
-  60.06 s, so the owner had it brought well under a minute (Y739 a). A turn
-  makes one hc wait call per 30 s it runs (it was one per minute)
+  that wait, and each wait checks in every 30 s. **A turn whose `hc wait`
+  reports `blocked` fails within 44 s at worst,** as long as each hc call stops
+  at its bound. A dialog before the first message is reported only once `hc run`
+  answers, and `hc run` can take the rest of the turn's time. If hc doesn't end
+  a wait when the agent becomes blocked, that wait still answers `blocked` at
+  its 30 s check-in (plus hc's own lag). A wait hc doesn't answer at all is cut
+  at 35 s and fails the turn as an hc failure ("hc wait failed (exit -1)"), not
+  as blocked. A `blocked` answer is followed by the screen read, `hc kill` and
+  `hc rm`, up to 3 s each; a cut wait goes straight to `hc kill` and `hc rm`.
+  The worst case is a `blocked` answer just inside the wait's 35 s: 35 + 3 + 3 +
+  3 = 44 s. A review round (`reviewRound`) adds one `hc get` of up to 3 s to
+  check the reviewer is gone, so a review round whose reviewer `hc wait` reports
+  as `blocked` fails within 47 s. Both are under a minute. Until 2026.12.27.5
+  the check-in was 60 s, a worst case of 74 s; a live test measured 60.06 s, so
+  the owner had it brought well under a minute (Y739 a). A turn makes one hc
+  wait call per 30 s it runs (it was one per minute)
   ([ADR-0015](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0015-a-blocked-agent-is-reported-within-44-seconds.md)).
   The exact hc and herdr-app commands this package runs, and the fields it reads
   from them, are in
@@ -603,15 +606,16 @@ leaves `items` empty. `reviewRound` writes `round` (see
   ended ten such starts in late December. So the limit is now the
   `startTimeoutMs` setting, 60 s when it isn't set, and you can set anything
   from 10 s to 10 minutes. A start Herdr confirms in time gets its tab and lead
-  record as before. A start it doesn't confirm in time is stopped, ended and
-  removed, and the answer names the limit, such as "hc couldn't start a lead on
-  request-42-v1 within 60 s (startTimeoutMs): hc: stopped at its 60 s limit
-  (exit 143)". Deno reports a stopped `hc` as exit 143, and the package reads
-  any run its own limit stopped as out of time, however the program ended. The
-  start-lead phrase's run is limited to 2 minutes (its workflow's
-  `maxWallClock`), and its other steps take time too, so a start limit above
-  about 100 s is for direct `startLead` and `handAndStartLead` calls, not the
-  phrase. To give starts 90 s:
+  record as before. A start it doesn't confirm in time is stopped. If the
+  stopped `hc run` exits nonzero, which is how Deno reports a stop unless hc
+  catches it, the start is ended and removed and the answer names the limit,
+  such as "hc couldn't start a lead on request-42-v1 within 60 s
+  (startTimeoutMs): hc: stopped at its 60 s limit (exit 143)". If it still exits
+  0, its exit 0 and its output are kept and read as hc's answer, and the answer
+  names no limit. The start-lead phrase's run is limited to 2 minutes (its
+  workflow's `maxWallClock`), and its other steps take time too, so a start
+  limit above about 100 s is for direct `startLead` and `handAndStartLead`
+  calls, not the phrase. To give starts 90 s:
 
   ```bash
   swamp behavior edit agent-exchange-model
@@ -755,14 +759,16 @@ has a user name before the @: give the plain SSH address or an `https://` URL
 instead. A secret in any other shape, such as one in the path, is not detected,
 so no refusal repeats the repo name it was given.
 
-**A failed round keeps its record and commits no verdict.** A reviewer stuck at
-a prompt fails the round within 47 s at worst: the turn's 44 s (see
-`invokeAndParse`) plus the round's 3 s check that the reviewer is gone. If the
-reviewer's reply fails or isn't JSON, or its verdict can't be committed, the
-answer says why and the record stays. Run the next round number to try again. If
-hc still has the reviewer afterwards, the answer says so and gives the `hc kill`
-and `hc rm` that end it; if hc can't be asked, it says that instead of claiming
-the reviewer is gone.
+**A failed round keeps its record and commits no verdict.** A reviewer that
+`hc wait` reports as `blocked` fails the round within 47 s at worst, as long as
+each hc call stops at its bound: the turn's 44 s (see `invokeAndParse`) plus the
+round's 3 s check that the reviewer is gone. A reviewer stuck at a dialog before
+its first message fails the round once `hc run` answers, which can take the rest
+of the turn's time. If the reviewer's reply fails or isn't JSON, or its verdict
+can't be committed, the answer says why and the record stays. Run the next round
+number to try again. If hc still has the reviewer afterwards, the answer says so
+and gives the `hc kill` and `hc rm` that end it; if hc can't be asked, it says
+that instead of claiming the reviewer is gone.
 
 The `result` resource's `round` holds `request`, `round`, `repo`, `commit`,
 `requestRecord`, `requestCommit`, `terminal`, then `verdict`, `verdictFile` and

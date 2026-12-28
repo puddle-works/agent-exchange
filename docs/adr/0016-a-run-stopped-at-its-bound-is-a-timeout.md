@@ -1,13 +1,14 @@
-# 0016: A run stopped at its bound is a timeout, and a bad edit is caught at validate and run
+# 0016: A run stopped at its bound that exits nonzero is a timeout, and a bad edit is caught at validate and run
 
 ## Status
 
 Decided 2026-12-27: a run its bound stops that exits nonzero is reported as exit
--1 naming the limit, while a stopped run that exits 0 is taken as it is; and the
-edit itself is not made to refuse a bad `startTimeoutMs`; both are the owner's
-choice for the #777 fix round (Y772 a), after acceptance of 2026.12.27.3 against
-Capture request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866, version 1. It corrects two
-claims in ADR-0011. Built and published in agent-exchange 2026.12.27.6.
+-1 naming the limit, while a stopped run that exits 0 keeps exit 0 and its
+output, which are read as an answer; and the edit itself is not made to refuse a
+bad `startTimeoutMs`; both are the owner's choice for the #777 fix round (Y772
+a), after acceptance of 2026.12.27.3 against Capture request
+8e89aa02-d0ad-41cf-9fdc-39f7c848b866, version 1. It corrects two claims in
+ADR-0011. Built and published in agent-exchange 2026.12.27.6.
 
 ## Context
 
@@ -29,12 +30,13 @@ claims in ADR-0011. Built and published in agent-exchange 2026.12.27.6.
 
 ## Decision
 
-- Y772 (a): a run its bound stops is reported as exit -1, with "stopped at its N
-  s limit (exit C)" and anything the program wrote to stderr, like a run that
-  couldn't start. A stopped run that still exits 0 is taken as it is. So a lead
-  start that runs out of time names `startTimeoutMs`, and every other caller
-  that treats -1 as "may not have happened", such as Capture's move to building,
-  now sees a stopped swamp run that way too.
+- Y772 (a): a run its bound stops that exits nonzero is reported as exit -1,
+  with "stopped at its N s limit (exit C)" and anything the program wrote to
+  stderr, like a run that couldn't start. A stopped run that exits 0 keeps exit
+  0 and its output, which are read as an answer. So a lead start that runs out
+  of time and exits nonzero names `startTimeoutMs`, and every other caller that
+  treats -1 as "may not have happened", such as Capture's move to building, now
+  sees such a stopped swamp run that way too.
 - Only the package's own bound counts: a program that exits 143 by itself, not
   stopped by the bound, keeps exit 143, and a start that ends that way names no
   limit.
@@ -48,10 +50,10 @@ claims in ADR-0011. Built and published in agent-exchange 2026.12.27.6.
 
 ## Consequences
 
-- A start that runs out of time says so, with the limit, for both `startLead`
-  and `handAndStartLead`.
-- The stderr text of a stopped run changes, from the program's own text to the
-  "stopped at its … limit" line followed by that text.
+- A start that runs out of time and exits nonzero says so, with the limit, for
+  both `startLead` and `handAndStartLead`.
+- The stderr text of a stopped run that exits nonzero changes, from the
+  program's own text to the "stopped at its … limit" line followed by that text.
 - An owner who edits in a bad `startTimeoutMs` learns of it from
   `swamp behavior validate` or the next run, not from the edit.
 - A stopped run that exits 0 is still read as an answer; a program that catches

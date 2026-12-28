@@ -1,13 +1,15 @@
-# 0015: A blocked agent is reported within 44 seconds
+# 0015: A blocked `hc wait` fails a turn within 44 s, and a review round within 47 s
 
 ## Status
 
-Decided 2026-12-27: the check-in is 30 s, so, as long as each hc call stops at
-its bound, `invokeAndParse` fails a turn with a blocked agent within 44 s, and
-`reviewRound`, which then runs one more `hc get`, reports a blocked reviewer
-within 47 s. It answers the #233 fix round the owner asked for (Y739 a), and
-supersedes the last Consequences bullet of ADR-0008 (Y657 a). Built in
-agent-exchange 2026.12.27.5; published by 2026.12.27.6 at the latest.
+Decided 2026-12-27: the check-in is 30 s, so, when `hc wait` answers `blocked`
+and each hc call stops at its bound, `invokeAndParse` fails the turn within 44
+s, and `reviewRound`, which then runs one more `hc get`, fails the round within
+47 s. An agent blocked at a dialog before its first message is reported only
+once `hc run` answers, which can take the rest of the turn's time. It answers
+the #233 fix round the owner asked for (Y739 a), and supersedes the last
+Consequences bullet of ADR-0008 (Y657 a). Built in agent-exchange 2026.12.27.5;
+published by 2026.12.27.6 at the latest.
 
 ## Context
 

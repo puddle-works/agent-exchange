@@ -26,9 +26,12 @@ call Y690 (a) on puddlerouter's 15 s, which the owner can reverse.
   until it is fixed (ADR-0016, Y772 a).
 - Both `startLead` and `handAndStartLead` use it for their `hc run`. A start
   confirmed in time gets its tab and lead record as before. One that isn't is
-  ended and removed as before, and the answer names the limit used. Until
-  2026.12.27.6 it didn't: Deno reports a stopped run as exit 143, which the
-  answer didn't count as the limit (ADR-0016).
+  stopped. If the stopped `hc run` exits nonzero, which is how Deno reports a
+  stop unless hc catches it, the start is ended and removed and the answer names
+  the limit used. If it still exits 0, its exit 0 and its output are kept and
+  read as hc's answer, and the answer names no limit. Until 2026.12.27.6 a
+  stopped start's answer didn't name it: Deno reports a stopped run as exit 143,
+  which the answer didn't count as the limit (ADR-0016).
 - Y690 (a): puddlerouter's 15 s is left as it is. A start that takes longer than
   the phrase's 15 s may leave the router with no answer to show. If the router
   leaves the run going, the lead still starts and is recorded. Saying the phrase

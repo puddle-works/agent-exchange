@@ -6231,6 +6231,97 @@ Deno.test("#228: the Status of ADR-0015 gives reviewRound's 47 s apart from invo
   }
 });
 
+Deno.test("#228: the README and ADRs pair each method with its own bound and each stopped exit with its own outcome", async () => {
+  // Whole phrases, so a bound given to the wrong method, or an outcome given
+  // to the wrong exit, fails even though every word is still there.
+  const read = async (path: string) =>
+    (await Deno.readTextFile(new URL(`../../${path}`, import.meta.url)))
+      .replace(/\s+/g, " ");
+  const section = (text: string, name: string) =>
+    text.split(`## ${name} `)[1]?.split(" ## ")[0] ?? "";
+  const readme = await read("README.md");
+  const adr11 = await read("docs/adr/0011-a-lead-start-may-take-60-seconds.md");
+  const adr15 = await read(
+    "docs/adr/0015-a-blocked-agent-is-reported-within-44-seconds.md",
+  );
+  const adr16 = await read(
+    "docs/adr/0016-a-run-stopped-at-its-bound-is-a-timeout.md",
+  );
+
+  // L2: 44 s is invokeAndParse's and 47 s reviewRound's, for a blocked hc
+  // wait; before the first message only hc run's answer reports it.
+  assert(
+    adr15.startsWith(
+      "# 0015: A blocked `hc wait` fails a turn within 44 s, and a review round within 47 s ",
+    ),
+    "ADR-0015 heading",
+  );
+  const status15 = section(adr15, "Status");
+  for (
+    const s of [
+      "when `hc wait` answers `blocked` and each hc call stops at its bound, `invokeAndParse` fails the turn within 44 s, and `reviewRound`, which then runs one more `hc get`, fails the round within 47 s.",
+      "An agent blocked at a dialog before its first message is reported only once `hc run` answers, which can take the rest of the turn's time.",
+    ]
+  ) assertStringIncludes(status15, s, "ADR-0015 Status");
+  for (
+    const s of [
+      "**A turn whose `hc wait` reports `blocked` fails within 44 s at worst,** as long as each hc call stops at its bound.",
+      "A dialog before the first message is reported only once `hc run` answers, and `hc run` can take the rest of the turn's time.",
+      "so a review round whose reviewer `hc wait` reports as `blocked` fails within 47 s.",
+      "A reviewer that `hc wait` reports as `blocked` fails the round within 47 s at worst, as long as each hc call stops at its bound: the turn's 44 s (see `invokeAndParse`) plus the round's 3 s check that the reviewer is gone.",
+      "A reviewer stuck at a dialog before its first message fails the round once `hc run` answers, which can take the rest of the turn's time.",
+    ]
+  ) assertStringIncludes(readme, s, "README");
+  assertEquals(
+    readme.includes("A turn with a blocked agent fails within 44 s at worst"),
+    false,
+  );
+
+  // L1: a stopped run that exits nonzero becomes -1 and names the limit; one
+  // that exits 0 keeps its exit 0 and its output.
+  assert(
+    adr16.startsWith(
+      "# 0016: A run stopped at its bound that exits nonzero is a timeout, and a bad edit is caught at validate and run ",
+    ),
+    "ADR-0016 heading",
+  );
+  assertStringIncludes(
+    section(adr16, "Status"),
+    "a run its bound stops that exits nonzero is reported as exit -1 naming the limit, while a stopped run that exits 0 keeps exit 0 and its output, which are read as an answer;",
+    "ADR-0016 Status",
+  );
+  assertStringIncludes(
+    section(adr16, "Decision"),
+    'Y772 (a): a run its bound stops that exits nonzero is reported as exit -1, with "stopped at its N s limit (exit C)"',
+    "ADR-0016 Decision",
+  );
+  assertStringIncludes(
+    section(adr16, "Decision"),
+    "A stopped run that exits 0 keeps exit 0 and its output, which are read as an answer.",
+    "ADR-0016 Decision",
+  );
+  assertStringIncludes(
+    section(adr16, "Consequences"),
+    "A start that runs out of time and exits nonzero says so, with the limit, for both `startLead` and `handAndStartLead`.",
+    "ADR-0016 Consequences",
+  );
+  for (
+    const [name, text] of [["README", readme], ["ADR-0011", adr11]] as const
+  ) {
+    assertStringIncludes(
+      text,
+      "If the stopped `hc run` exits nonzero, which is how Deno reports a stop unless hc catches it, the start is ended and removed and the answer names the limit",
+      name,
+    );
+    assertStringIncludes(
+      text,
+      "If it still exits 0, its exit 0 and its output are kept and read as hc's answer, and the answer names no limit.",
+      name,
+    );
+  }
+  assertEquals(readme.includes("however the program ended"), false);
+});
+
 Deno.test("AX777-1: the README and ADR-0011 say to wait out a pending start before saying the phrase again", async () => {
   const read = (path: string) =>
     Deno.readTextFile(new URL(`../../${path}`, import.meta.url));
