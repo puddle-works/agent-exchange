@@ -2,9 +2,11 @@
 
 ## Status
 
-Accepted (2026-12-24). Built and published in agent-exchange 2026.12.24.3. The
-manager took AX-HOOK (a) for Mark on 24 Dec 2026 under AUTO-REC (a), following
-the HOOKFIX-105 a precedent; it is listed for him under "Taken for you".
+Decided 2026-12-24 in commit a2d2d71: the exchange's git runs without outside
+config, refuses the exchange's hooks and keeps the user's identity (AX-HOOK a).
+Built and published in agent-exchange 2026.12.24.3. The manager took AX-HOOK (a)
+for Mark on 24 Dec 2026 under AUTO-REC (a), following the HOOKFIX-105 a
+precedent; it is listed for him under "Taken for you".
 
 ## Context
 

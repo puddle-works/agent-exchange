@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-24). Built in agent-exchange 2026.12.24.1 (commit d6da0f8) and
+Decided 2026-12-24 in commit d6da0f8: `startLead` bounds every call and leaves
+no record of its own naming a lead it ended. The repository records no choice id
+or decider for it. Built in agent-exchange 2026.12.24.1 (commit d6da0f8) and
 carried into 2026.12.24.2; published by 2026.12.24.3 at the latest. It answers
 issues [#8](https://github.com/puddle-works/agent-exchange/issues/8),
 [#9](https://github.com/puddle-works/agent-exchange/issues/9),

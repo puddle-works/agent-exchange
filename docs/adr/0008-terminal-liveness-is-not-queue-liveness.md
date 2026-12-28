@@ -2,11 +2,13 @@
 
 ## Status
 
-Accepted (2026-12-27). Built in agent-exchange 2026.12.27.1 and first published
-in 2026.12.27.2. It answers Capture request
-e3223bfc-3d3e-431f-98b1-7b8ddb86d776, version 1 (Factory issue #233). Its last
-Consequences bullet, on a blocked agent's worst case, is superseded by ADR-0015
-in 2026.12.27.5.
+Decided 2026-12-27 in commit 2fb25ef: the `terminals` method reports a terminal
+as live or not live, never in the work queue's words alive or blocked. The spec
+copy for request e3223bfc v1 records no recommended choice or decider for it.
+Built in agent-exchange 2026.12.27.1 and first published in 2026.12.27.2. It
+answers Capture request e3223bfc-3d3e-431f-98b1-7b8ddb86d776, version 1 (Factory
+issue #233). Its last Consequences bullet, on a blocked agent's worst case, is
+superseded by ADR-0015 in 2026.12.27.5.
 
 ## Context
 

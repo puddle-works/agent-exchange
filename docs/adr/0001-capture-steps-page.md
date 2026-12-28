@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted, until loop-exchange exists. Proposed in #13.
+Decided 2026-12-09 in commit 2eabdcd (issue #13): the Capture steps for a
+factory build are a public page in this package until loop-exchange exists. The
+repository records no choice id or decider for it. Proposed in #13.
 
 ## Context
 

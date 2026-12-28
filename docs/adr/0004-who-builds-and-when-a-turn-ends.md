@@ -2,8 +2,11 @@
 
 ## Status
 
-Accepted (2026-12-24). Built in agent-exchange 2026.12.24.2; published by
-2026.12.24.3 at the latest. It answers issues
+Decided 2026-12-24 in commit 380c38c: a building request is someone else's, a
+late reply fails, and a claim key finds a retried claim; the owner's Y468 (a)
+and Y556 (a) added to the first of these on 2026-12-26 (commits c5a1c9b and
+c37bf7d). Built in agent-exchange 2026.12.24.2; published by 2026.12.24.3 at the
+latest. It answers issues
 [#23](https://github.com/puddle-works/agent-exchange/issues/23),
 [#20](https://github.com/puddle-works/agent-exchange/issues/20) and
 [#24](https://github.com/puddle-works/agent-exchange/issues/24). The manager

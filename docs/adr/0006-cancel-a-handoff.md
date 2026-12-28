@@ -2,10 +2,12 @@
 
 ## Status
 
-Accepted (2026-12-24). Built and published in agent-exchange 2026.12.24.3. It
-answers issue [#16](https://github.com/puddle-works/agent-exchange/issues/16).
-The manager took AX16 (a) for Mark on 24 Dec 2026 under AUTO-REC (a); it is
-listed for him under "Taken for you".
+Decided 2026-12-24 in commit dc69b06: a handoff can be cancelled, and a live
+lead is ended only when asked (AX16 a). Built and published in agent-exchange
+2026.12.24.3. It answers issue
+[#16](https://github.com/puddle-works/agent-exchange/issues/16). The manager
+took AX16 (a) for Mark on 24 Dec 2026 under AUTO-REC (a); it is listed for him
+under "Taken for you".
 
 ## Context
 

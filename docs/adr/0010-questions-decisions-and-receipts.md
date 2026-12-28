@@ -2,9 +2,11 @@
 
 ## Status
 
-Accepted (2026-12-27). Built and published in agent-exchange 2026.12.27.2. It
-answers Capture request 43d81123-6499-4b3f-871f-5ae0c4f4591e, version 1 (Factory
-issue #757), and records its recommended choices T757-1, T757-2 and T757-3.
+Decided 2026-12-27 in commit cbdc13d: questions, decisions and receipts are
+records beside the handoff (T757-1 a, T757-2 a, T757-3 a). T757-1 (a), T757-2
+(a) and T757-3 (a) are the recommended choices in Capture request
+43d81123-6499-4b3f-871f-5ae0c4f4591e, version 1 (Factory issue #757), the spec
+it was built to. Built and published in agent-exchange 2026.12.27.2.
 
 ## Context
 

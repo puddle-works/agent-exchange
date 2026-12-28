@@ -2,10 +2,11 @@
 
 ## Status
 
-Accepted (2026-12-26). Built and published in agent-exchange 2026.12.26.1. It
-answers issue [#25](https://github.com/puddle-works/agent-exchange/issues/25).
-Mark chose AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it
-here.
+Decided 2026-12-26 in commit 14b8696: picking up a handoff moves its request to
+building in Capture (AXSYNC-3 a, Mark's choice below). Built and published in
+agent-exchange 2026.12.26.1. It answers issue
+[#25](https://github.com/puddle-works/agent-exchange/issues/25). Mark chose
+AXSYNC-3 (a): pick-up has to set Building, and if it doesn't, add it here.
 
 ## Context
 

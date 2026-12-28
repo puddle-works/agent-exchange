@@ -2,8 +2,10 @@
 
 ## Status
 
-Accepted (2026-12-23). Released in agent-exchange 2026.12.23.1 on 23 Dec 2026;
-not on any real hub.
+Decided 2026-12-23 in commit 9fa7b48: agent-exchange adds the work queue type
+`@puddleworks/agent-exchange/queue` for a swamp serve hub, on Mark's choices
+below. Released in agent-exchange 2026.12.23.1 on 23 Dec 2026; not on any real
+hub.
 
 **The queue's spec.** This package was built from an agreed spec (Capture
 request 44e19b0f, version 1), and CLAUDE.md says anything beyond it needs a new
