@@ -2,10 +2,13 @@
 
 ## Status
 
-Accepted (2026-12-27). Built and published in agent-exchange 2026.12.27.3. It
-answers Capture request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866, version 1 (issue
-#777), and records its recommended choices T777-1 and T777-2 and the manager's
-call Y690 (a) on puddlerouter's 15 s, which the owner can reverse.
+Decided 2026-12-27: a lead's `hc run` start limit is the instance setting
+`startTimeoutMs`, 60 s when unset (T777-1 a), and this version is built by the
+one agent-exchange writer after #233 and #757 (T777-2 a). T777-1 (a) and T777-2
+(a) are the recommended choices in Capture request
+8e89aa02-d0ad-41cf-9fdc-39f7c848b866, version 1 (issue #777), the spec it was
+built to. puddlerouter's 15 s is left as it is, the manager's call Y690 (a),
+which the owner can reverse. Built and published in agent-exchange 2026.12.27.3.
 
 ## Context
 
