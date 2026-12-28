@@ -2,9 +2,9 @@
 
 ## Status
 
-Accepted (2026-12-27). Built in agent-exchange 2026.12.27.5, not yet published.
-It answers the #233 fix round the owner asked for (Y739 a), and supersedes the
-last Consequences bullet of ADR-0008 (Y657 a).
+Accepted (2026-12-27). Built in agent-exchange 2026.12.27.5; published by
+2026.12.27.6 at the latest. It answers the #233 fix round the owner asked for
+(Y739 a), and supersedes the last Consequences bullet of ADR-0008 (Y657 a).
 
 ## Context
 

@@ -6049,12 +6049,12 @@ Deno.test("AX777V2-2: the README's example start limit fits inside the start-lea
 
 Deno.test("AX777V2-1: no ADR says it is not yet published for a version at or below the last published one", async () => {
   // The last version published from main, from the publish history the
-  // coordinator holds (2026.12.24.3, 2026.12.26.1, 2026.12.27.2 and
-  // 2026.12.27.3 are published). Raise LAST_PUBLISHED in the same commit
+  // coordinator holds (2026.12.24.3, 2026.12.26.1, 2026.12.27.2,
+  // 2026.12.27.3 and 2026.12.27.6 are published). Raise LAST_PUBLISHED in the same commit
   // that marks an ADR published. Marking the ADR without raising it does not
   // fail this test: the test just stops guarding that version, silently,
   // until the constant catches up.
-  const LAST_PUBLISHED = "2026.12.27.3";
+  const LAST_PUBLISHED = "2026.12.27.6";
   const parts = (v: string) => v.split(".").map(Number);
   const atOrBelow = (a: string, b: string) => {
     const [x, y] = [parts(a), parts(b)];

@@ -2,10 +2,10 @@
 
 ## Status
 
-Accepted (2026-12-27). Built in agent-exchange 2026.12.27.6, not yet published.
-It is the #777 fix round the owner chose (Y772 a), after acceptance of
-2026.12.27.3 against Capture request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866,
-version 1. It corrects two claims in ADR-0011.
+Accepted (2026-12-27). Built and published in agent-exchange 2026.12.27.6. It is
+the #777 fix round the owner chose (Y772 a), after acceptance of 2026.12.27.3
+against Capture request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866, version 1. It
+corrects two claims in ADR-0011.
 
 ## Context
 
