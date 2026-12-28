@@ -1,19 +1,7 @@
 {
   "extension": "@puddleworks/agent-exchange",
   "version": "2026.12.28.1",
-  "base": "1dbd771e6c93ef98b623ea9f9f9ca77631a7cf92",
-  "head": "6e880bcf6645138ed136351ef1cf5bfdd3a00056",
-  "tree": "25aee1f24c56035a76a58a578af752a363ec83fd",
-  "bundleSha256": "a3ac70f8cb95231d2f4e58149ba2d4f55362b4fd0be5783d054628b97219a040",
-  "reviewer": "T-01a2be50-99f5-7039-96d0-c6dca4978bf4",
-  "lineage": "none on agent-exchange",
-  "verdict": "pass",
-  "findings": [],
-  "notes": [
-    "N1: ADR-0010's Status rest was reworded and reordered, not left word for word; no fact lost or added. The commit message's 'rest of each Status is unchanged' holds for the other nine.",
-    "N2: the openings of 0002 and 0004 carry no choice id in parentheses for the main decision; 0002 points to the owner's choices below, and 0004 names AX20-3/AX20-6/AX24-KEY/AX24-LIST a later in the same Status.",
-    "N3: 'the owner's' for AXSYNC-3 (0007), Y468 and Y556 (0004) rests on ADR text that predates this delta; no commit message names the decider."
-  ],
+  "reviewedAt": "2026-12-28T20:25:33Z",
   "dimensions": [
     {
       "id": "credentials-secrets",
