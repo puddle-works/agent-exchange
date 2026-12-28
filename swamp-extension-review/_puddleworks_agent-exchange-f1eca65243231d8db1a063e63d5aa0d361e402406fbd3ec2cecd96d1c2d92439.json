@@ -1,0 +1,94 @@
+{
+  "extension": "@puddleworks/agent-exchange",
+  "version": "2026.12.28.1",
+  "base": "1dbd771e6c93ef98b623ea9f9f9ca77631a7cf92",
+  "head": "6e880bcf6645138ed136351ef1cf5bfdd3a00056",
+  "tree": "25aee1f24c56035a76a58a578af752a363ec83fd",
+  "bundleSha256": "a3ac70f8cb95231d2f4e58149ba2d4f55362b4fd0be5783d054628b97219a040",
+  "reviewer": "T-01a2be50-99f5-7039-96d0-c6dca4978bf4",
+  "lineage": "none on agent-exchange",
+  "verdict": "pass",
+  "findings": [],
+  "notes": [
+    "N1: ADR-0010's Status rest was reworded and reordered, not left word for word; no fact lost or added. The commit message's 'rest of each Status is unchanged' holds for the other nine.",
+    "N2: the openings of 0002 and 0004 carry no choice id in parentheses for the main decision; 0002 points to the owner's choices below, and 0004 names AX20-3/AX20-6/AX24-KEY/AX24-LIST a later in the same Status.",
+    "N3: 'the owner's' for AXSYNC-3 (0007), Y468 and Y556 (0004) rests on ADR text that predates this delta; no commit message names the decider."
+  ],
+  "dimensions": [
+    {
+      "id": "credentials-secrets",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "logging-quality",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "error-handling",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "testing-completeness",
+      "verdict": "pass",
+      "note": "PASS. deno check --frozen --cached-only clean; deno test --frozen --cached-only --deny-net passes 258/0 on extensions/models/ and 2/0 on .claude/ under unshare -cn env -i, matching the green log. The first run with system git 2.47.3 stopped git_cut_test.ts on its git>=2.55 precondition; rerun with the orb's installed git 2.55.0 as TEST_GIT, no test changed. Lint/fmt not rerun (they reject --frozen per the green log; Markdown-only change). No mutants: no code changed."
+    },
+    {
+      "id": "idempotency-resilience",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "api-contracts",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "resource-management",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "published-surface-hygiene",
+      "verdict": "pass",
+      "note": "PASS. The diff is byte-identical to ax228-v3-1dbd771-adr1-10-staged.patch (patch-id fea1e2a5); 10 ADR files only, and only their ## Status sections; every ADR keeps Status, Context, Decision and Consequences. Every date, commit, choice and decider checked against history and the spec copies (2eabdcd, 9fa7b48, d6da0f8, 380c38c, c5a1c9b, c37bf7d, a2d2d71, dc69b06, 14b8696, 2fb25ef, cbdc13d; e3223bfc v1 has no recommended choice; 43d81123 v1 labels T757-1/2/3 (a) recommended). No ADR Status says 'Accepted'. privgate run by the coordinator, PASS; not run by reviewer."
+    },
+    {
+      "id": "schema-strictness",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "lifetime-gc",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010. Not counted: the model suite leaves 8 entries in a throwaway TMPDIR, as the builder's log also records; older than the delta."
+    },
+    {
+      "id": "crud-completeness",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "preflight-checks",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "instance-names",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "data-access",
+      "verdict": "pass",
+      "note": "PASS: nothing in scope changed. This delta changes no code; it touches only the Status sections of ADRs 0001-0010."
+    },
+    {
+      "id": "version-upgrades",
+      "verdict": "pass",
+      "note": "PASS. Version stays 2026.12.28.1; coordinator's ax-6e880bc-p2.log reports HASH OK f1eca652, unchanged. Release lines in each Status are unchanged."
+    }
+  ]
+}
