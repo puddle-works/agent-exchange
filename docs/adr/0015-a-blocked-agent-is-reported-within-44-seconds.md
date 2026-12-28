@@ -2,9 +2,10 @@
 
 ## Status
 
-Accepted (2026-12-27). Built in agent-exchange 2026.12.27.5; published by
-2026.12.27.6 at the latest. It answers the #233 fix round the owner asked for
-(Y739 a), and supersedes the last Consequences bullet of ADR-0008 (Y657 a).
+Decided 2026-12-27: the check-in is 30 s, so a blocked agent is reported within
+44 s. It answers the #233 fix round the owner asked for (Y739 a), and supersedes
+the last Consequences bullet of ADR-0008 (Y657 a). Built in agent-exchange
+2026.12.27.5; published by 2026.12.27.6 at the latest.
 
 ## Context
 

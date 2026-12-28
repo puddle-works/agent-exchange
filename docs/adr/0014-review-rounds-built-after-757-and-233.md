@@ -2,10 +2,12 @@
 
 ## Status
 
-Accepted (2026-12-27). Built in agent-exchange 2026.12.27.4; published by
-2026.12.27.6 at the latest. It answers Capture request
-1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1 (issue #765), and records its
-recommended choice T765-3 (a).
+Decided 2026-12-27: `reviewRound` is built after #233 and #757, by the one
+agent-exchange writer (T765-3 a), and stacked on #777 as 2026.12.27.4, the
+coordinator's call. T765-3 (a) is the recommended choice in the assumptions of
+Capture request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370, version 1 (issue #765,
+specHash d60b9452), the spec it was built to. Built in agent-exchange
+2026.12.27.4; published by 2026.12.27.6 at the latest.
 
 ## Context
 
