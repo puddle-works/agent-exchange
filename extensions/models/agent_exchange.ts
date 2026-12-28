@@ -379,8 +379,10 @@ export interface Deps {
 
 /**
  * Runs `program` with `args` (never through a shell) within `timeoutMs`. A run
- * the bound stops, or one that can't start, comes back as code -1, with the
- * reason in stderr; exported so tests can run stand-in programs through it.
+ * the bound stops that exits nonzero, or one that can't start, comes back as
+ * code -1, with the reason in stderr. A run the bound stops that still exits 0
+ * keeps code 0 and its output (Y772 a, ADR-0016). Exported so tests can run
+ * stand-in programs through it.
  */
 export async function exec(
   program: string,
@@ -2976,9 +2978,11 @@ async function leadOn(
       ? "it did not answer in JSON"
       : (ran.stderr || ran.stdout).trim().slice(0, 300) ||
         `exit ${ran.code}`;
-    // A start stopped at its bound, which exec reports as -1 whatever hc
-    // exits with (Y772 a), or hc not starting at all, names the limit;
-    // raising it can't help a start hc refused at once.
+    // A start stopped at its bound that exits nonzero, which exec reports as
+    // -1 (Y772 a), or hc not starting at all, names the limit; raising it
+    // can't help a start hc refused at once. A stopped start that still exits
+    // 0 keeps code 0, so it never names the limit: it starts from its JSON as
+    // any start does, or is refused here as "it did not answer in JSON".
     const within = ran.code === -1
       ? ` within ${startLimit / 1000} s (startTimeoutMs)`
       : "";
