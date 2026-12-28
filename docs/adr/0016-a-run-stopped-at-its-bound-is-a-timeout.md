@@ -2,12 +2,12 @@
 
 ## Status
 
-Decided 2026-12-27: a run its bound stops is reported as exit -1 naming the
-limit, and the edit itself is not made to refuse a bad `startTimeoutMs`; both
-are the owner's choice for the #777 fix round (Y772 a), after acceptance of
-2026.12.27.3 against Capture request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866,
-version 1. It corrects two claims in ADR-0011. Built and published in
-agent-exchange 2026.12.27.6.
+Decided 2026-12-27: a run its bound stops that exits nonzero is reported as exit
+-1 naming the limit, while a stopped run that exits 0 is taken as it is; and the
+edit itself is not made to refuse a bad `startTimeoutMs`; both are the owner's
+choice for the #777 fix round (Y772 a), after acceptance of 2026.12.27.3 against
+Capture request 8e89aa02-d0ad-41cf-9fdc-39f7c848b866, version 1. It corrects two
+claims in ADR-0011. Built and published in agent-exchange 2026.12.27.6.
 
 ## Context
 

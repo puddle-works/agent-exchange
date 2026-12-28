@@ -6212,6 +6212,25 @@ Deno.test("Y772: the README and ADRs say a bad startTimeoutMs is refused at crea
   ) assertStringIncludes(adr16, s);
 });
 
+Deno.test("#228: the Status of ADR-0015 gives reviewRound's 47 s apart from invokeAndParse's 44 s, and ADR-0016's keeps a stopped run's exit 0", async () => {
+  const status = async (path: string) =>
+    ((await Deno.readTextFile(new URL(`../../${path}`, import.meta.url)))
+      .split(/^## Status\s*$/m)[1]?.split(/^## /m)[0] ?? "")
+      .replace(/\s+/g, " ");
+  const adr15 = await status(
+    "docs/adr/0015-a-blocked-agent-is-reported-within-44-seconds.md",
+  );
+  for (const s of ["`invokeAndParse`", "44 s", "`reviewRound`", "47 s"]) {
+    assertStringIncludes(adr15, s);
+  }
+  const adr16 = await status(
+    "docs/adr/0016-a-run-stopped-at-its-bound-is-a-timeout.md",
+  );
+  for (const s of ["exits nonzero", "exits 0"]) {
+    assertStringIncludes(adr16, s);
+  }
+});
+
 Deno.test("AX777-1: the README and ADR-0011 say to wait out a pending start before saying the phrase again", async () => {
   const read = (path: string) =>
     Deno.readTextFile(new URL(`../../${path}`, import.meta.url));

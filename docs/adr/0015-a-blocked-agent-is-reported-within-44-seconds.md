@@ -2,10 +2,12 @@
 
 ## Status
 
-Decided 2026-12-27: the check-in is 30 s, so a blocked agent is reported within
-44 s. It answers the #233 fix round the owner asked for (Y739 a), and supersedes
-the last Consequences bullet of ADR-0008 (Y657 a). Built in agent-exchange
-2026.12.27.5; published by 2026.12.27.6 at the latest.
+Decided 2026-12-27: the check-in is 30 s, so, as long as each hc call stops at
+its bound, `invokeAndParse` fails a turn with a blocked agent within 44 s, and
+`reviewRound`, which then runs one more `hc get`, reports a blocked reviewer
+within 47 s. It answers the #233 fix round the owner asked for (Y739 a), and
+supersedes the last Consequences bullet of ADR-0008 (Y657 a). Built in
+agent-exchange 2026.12.27.5; published by 2026.12.27.6 at the latest.
 
 ## Context
 
