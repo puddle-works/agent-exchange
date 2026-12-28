@@ -113,7 +113,8 @@
         "claim takes the oldest free job in its own queue, skipping live claims",
         "Q1: claims the hub runs one after the other, from different logins, get different jobs, then Nothing to claim",
         "Q1: with one job, the second login's claim gets Nothing to claim, not the same job",
-        "each queue workflow runs its method as the run's login, with inputs the method takes"
+        "each queue workflow runs its method as the run's login, with inputs the method takes",
+        "Q1, Q3: each public queue method passes on its caller's queue and login, to the saved jobs and the answer"
       ],
       "manual": {
         "check": "Two claims sent at the same moment are run one after the other by swamp serve's per-behavior lock; only a real hub shows that. The tests check what the queue owns, with a hand-built context: each claim reads the jobs as the last step saved them, and every queue workflow runs on the one behavior, agent-exchange-queue. Not run here: needs a real swamp serve hub, which waits for the owner's approval (Q8).",
@@ -135,7 +136,8 @@
       "tests": [
         "a claim id is refused from a different login",
         "Q3: the holder's claim id is refused from another login for heartbeat and every close",
-        "each queue workflow runs its method as the run's login, with inputs the method takes"
+        "each queue workflow runs its method as the run's login, with inputs the method takes",
+        "Q1, Q3: each public queue method passes on its caller's queue and login, to the saved jobs and the answer"
       ]
     },
     {
@@ -167,7 +169,8 @@
       "id": "Q7",
       "tests": [
         "Q7: the example grants give no login any action on the queue behavior itself",
-        "each queue workflow runs its method as the run's login, with inputs the method takes"
+        "each queue workflow runs its method as the run's login, with inputs the method takes",
+        "Q7: the example grants let the opener and both tools run the workflows they need and read the queue"
       ],
       "manual": {
         "check": "swamp serve enforces grants, so a direct run of the behavior being refused shows only on a real hub. The tests check the example grants the package ships and that every workflow passes run.initiatedBy as by. Not run here: needs a real swamp serve hub, which waits for the owner's approval (Q8).",

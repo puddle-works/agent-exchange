@@ -1042,6 +1042,115 @@ Deno.test("Q1: with one job, the second login's claim gets Nothing to claim, not
   assertEquals(hub.records.filter((r) => r.spec === "job").length, 2);
 });
 
+Deno.test("Q1, Q3: each public queue method passes on its caller's queue and login, to the saved jobs and the answer", async () => {
+  // Through model.methods.*.execute, which swamp calls, with a hand-built
+  // context: this is not swamp and not end to end. Two queues, two openers
+  // and two workers, so a method that passes on the wrong queue or login
+  // saves or answers something different. The factory job is older, so a
+  // claim in the wrong queue takes it, or nothing.
+  const hub = hubData();
+  const m = model.methods;
+  const ran = (method: string) =>
+    hub.records.filter((r) => r.name === `result-${method}`).at(-1)!.data
+      .by;
+  await m.open.execute(
+    OpenArgsSchema.parse({
+      by: "user:capture",
+      queue: "factory",
+      title: "build",
+    }),
+    hub.context,
+  );
+  await m.open.execute(
+    OpenArgsSchema.parse({ by: "user:loop", queue: "review", title: "check" }),
+    hub.context,
+  );
+  assertEquals(ran("open"), "user:loop");
+  assertEquals(
+    hub.answer("open").items.map((i) => [i.title, i.queue, i.openedBy]),
+    [["check", "review", "user:loop"]],
+  );
+
+  await m.claim.execute(
+    ClaimArgsSchema.parse({ by: "user:amp", queue: "review" }),
+    hub.context,
+  );
+  assertEquals(ran("claim"), "user:amp");
+  const amp = hub.answer("claim").items;
+  assertEquals(amp.map((i) => [i.title, i.claim?.by]), [["check", "user:amp"]]);
+  await m.claim.execute(
+    ClaimArgsSchema.parse({ by: "user:mac-desk", queue: "factory" }),
+    hub.context,
+  );
+  assertEquals(ran("claim"), "user:mac-desk");
+  const desk = hub.answer("claim").items;
+  assertEquals(desk.map((i) => [i.title, i.claim?.by]), [
+    ["build", "user:mac-desk"],
+  ]);
+
+  await m.heartbeat.execute(
+    HeartbeatArgsSchema.parse({
+      by: "user:amp",
+      job: amp[0].id,
+      claim: amp[0].claim!.id,
+      liveness: "blocked",
+      detail: "trust prompt",
+    }),
+    hub.context,
+  );
+  assertEquals(ran("heartbeat"), "user:amp");
+  assertEquals(
+    hub.answer("heartbeat").items.map((i) => [i.title, i.claim?.liveness]),
+    [["check", "blocked"]],
+  );
+  await m.close.execute(
+    CloseArgsSchema.parse({
+      by: "user:mac-desk",
+      job: desk[0].id,
+      claim: desk[0].claim!.id,
+      outcome: "done",
+      result: "built",
+    }),
+    hub.context,
+  );
+  assertEquals(ran("close"), "user:mac-desk");
+  assertEquals(
+    hub.answer("close").items.map((i) => [i.title, i.state, i.outcome]),
+    [["build", "closed", "done"]],
+  );
+
+  const saved = Object.fromEntries(
+    (await readJobs(hub.context)).map((j) => [j.title, j]),
+  );
+  assertEquals(
+    [saved.build.queue, saved.build.openedBy, saved.build.state],
+    ["factory", "user:capture", "closed"],
+  );
+  assertEquals(
+    [saved.build.closedBy, saved.build.outcome, saved.build.result],
+    ["user:mac-desk", "done", "built"],
+  );
+  assertEquals(
+    [saved.check.queue, saved.check.openedBy, saved.check.state],
+    ["review", "user:loop", "claimed"],
+  );
+  assertEquals(
+    [
+      saved.check.claim?.by,
+      saved.check.claim?.liveness,
+      saved.check.claim?.detail,
+    ],
+    ["user:amp", "blocked", "trust prompt"],
+  );
+
+  await m.list.execute(
+    ListArgsSchema.parse({ by: "user:capture", queue: "review", state: "all" }),
+    hub.context,
+  );
+  assertEquals(ran("list"), "user:capture");
+  assertEquals(hub.answer("list").items.map((i) => i.title), ["check"]);
+});
+
 /** One job in factory, claimed by user:mac-desk with a 60 s lease at T0. */
 function heldJob() {
   const newId = ids();
@@ -1451,6 +1560,43 @@ Deno.test("Q7: the example grants give no login any action on the queue behavior
         );
       }
     }
+  }
+});
+
+Deno.test("Q7: the example grants let the opener and both tools run the workflows they need and read the queue", async () => {
+  // The scope promises an example grants file for an opener and two tools.
+  // What swamp serve does with them only a real hub shows.
+  const grants = (parse(
+    await Deno.readTextFile(
+      new URL("../../docs/hub/grants-queue.yaml", import.meta.url),
+    ),
+  ) as {
+    grants: {
+      subject: string;
+      effect: string;
+      actions: string[];
+      resource: string;
+    }[];
+  }).grants;
+  const allows = (subject: string, action: string, resource: string) =>
+    grants.some((g) =>
+      g.subject === subject && g.effect === "allow" &&
+      g.actions.includes(action) && g.resource === resource
+    );
+  const needs: [string, string[]][] = [
+    ["user:capture", ["open", "close", "list"]],
+    ["user:mac-desk", ["claim", "heartbeat", "close", "list"]],
+    ["user:amp", ["claim", "heartbeat", "close", "list"]],
+  ];
+  for (const [subject, steps] of needs) {
+    for (const step of steps) {
+      const resource = `workflow:@puddleworks/agent-exchange-queue-${step}`;
+      assert(allows(subject, "run", resource), `${subject} run ${resource}`);
+    }
+    assert(
+      allows(subject, "read", "data:agent-exchange-queue"),
+      `${subject} read data:agent-exchange-queue`,
+    );
   }
 });
 
