@@ -17,6 +17,7 @@ import {
   CloseArgsSchema,
   heartbeat,
   HeartbeatArgsSchema,
+  type Item,
   type Job,
   list,
   ListArgsSchema,
@@ -911,4 +912,557 @@ Deno.test("AX716-F3, F4: every free text a job keeps as given is data: title, bo
     }).shape;
     assertEquals(shape[field].meta()?.data, undefined, `${name}.${field}`);
   }
+});
+
+// ------------------------------------------------ #228 v3: Q1 to Q8 (spec v3)
+
+/**
+ * The behavior's data as a hand-built context keeps it: every saved copy of
+ * every record, read back in the order saved. This is not swamp: it runs one
+ * step at a time only because the tests await each step in turn.
+ */
+function hubData() {
+  const records: {
+    spec: string;
+    name: string;
+    data: Record<string, unknown>;
+  }[] = [];
+  return {
+    records,
+    context: {
+      definition: { name: "agent-exchange-queue" },
+      readModelData: (_name: string, spec?: string) =>
+        Promise.resolve(
+          records.filter((r) => r.spec === spec).map((r) => ({
+            attributes: structuredClone(r.data),
+          })),
+        ),
+      writeResource: (
+        spec: string,
+        name: string,
+        data: Record<string, unknown>,
+      ) => {
+        records.push({ spec, name, data: structuredClone(data) });
+        return Promise.resolve({ name });
+      },
+    },
+    answer: (method: string) =>
+      records.filter((r) => r.name === `result-${method}`).at(-1)!.data as {
+        items: Item[];
+        text: string;
+      },
+  };
+}
+
+Deno.test("Q1: claims the hub runs one after the other, from different logins, get different jobs, then Nothing to claim", async () => {
+  // swamp serve's per-behavior lock is what makes two claims sent at the same
+  // moment run one after the other; only a real hub shows that. This checks
+  // the part the queue owns: each claim reads the jobs as the last step saved
+  // them, so the next claim never takes a job already held.
+  const hub = hubData();
+  const newId = ids();
+  for (const [title, when] of [["first", at(0)], ["second", at(1)]] as const) {
+    await runStep(
+      hub.context,
+      "open",
+      "user:capture",
+      (js, now) =>
+        open(
+          js,
+          OpenArgsSchema.parse({ by: "user:capture", queue: "factory", title }),
+          now,
+          newId,
+        ),
+      when,
+    );
+  }
+  const claimAs = async (by: string, when: Date) => {
+    await runStep(
+      hub.context,
+      "claim",
+      by,
+      (js, now) =>
+        claim(js, ClaimArgsSchema.parse({ by, queue: "factory" }), now, newId),
+      when,
+    );
+    return hub.answer("claim");
+  };
+  const a = await claimAs("user:mac-desk", at(10));
+  const b = await claimAs("user:amp", at(10));
+  assertEquals(a.items[0].title, "first");
+  assertEquals(a.items[0].claim!.by, "user:mac-desk");
+  assertEquals(b.items[0].title, "second");
+  assertEquals(b.items[0].claim!.by, "user:amp");
+  const c = await claimAs("user:other", at(10));
+  assertEquals(c.items, []);
+  assertEquals(c.text, "Nothing to claim in factory.");
+  // Each job's newest saved copy names one holder.
+  const held = (await readJobs(hub.context)).map((j) => [j.title, j.claim!.by]);
+  assertEquals(held.sort(), [["first", "user:mac-desk"], [
+    "second",
+    "user:amp",
+  ]]);
+});
+
+Deno.test("Q1: with one job, the second login's claim gets Nothing to claim, not the same job", async () => {
+  const hub = hubData();
+  const newId = ids();
+  await runStep(
+    hub.context,
+    "open",
+    "user:capture",
+    (js, now) =>
+      open(
+        js,
+        OpenArgsSchema.parse({
+          by: "user:capture",
+          queue: "factory",
+          title: "only",
+        }),
+        now,
+        newId,
+      ),
+    T0,
+  );
+  for (const by of ["user:mac-desk", "user:amp"]) {
+    await runStep(
+      hub.context,
+      "claim",
+      by,
+      (js, now) =>
+        claim(js, ClaimArgsSchema.parse({ by, queue: "factory" }), now, newId),
+      at(5),
+    );
+  }
+  const answers = hub.records.filter((r) => r.name === "result-claim")
+    .map((r) => r.data as { items: Job[]; text: string });
+  assertEquals(answers[0].items[0].claim!.by, "user:mac-desk");
+  assertEquals(answers[1].items, []);
+  assertEquals(answers[1].text, "Nothing to claim in factory.");
+  assertEquals(hub.records.filter((r) => r.spec === "job").length, 2);
+});
+
+/** One job in factory, claimed by user:mac-desk with a 60 s lease at T0. */
+function heldJob() {
+  const newId = ids();
+  let jobs = opened("factory", "build", T0, newId);
+  jobs = store(
+    jobs,
+    claim(
+      jobs,
+      ClaimArgsSchema.parse({
+        by: "user:mac-desk",
+        queue: "factory",
+        leaseSeconds: 60,
+      }),
+      T0,
+      newId,
+    ).changed,
+  );
+  return { jobs, newId, job: jobs[0].id, claimId: jobs[0].claim!.id };
+}
+
+Deno.test("Q2: after a lapsed lease is taken, the old holder's close as failed or cancelled is refused, naming the new holder", () => {
+  const { jobs: held, newId, job, claimId } = heldJob();
+  assertEquals(
+    list(held, ListArgsSchema.parse({ by: "user:z", queue: "factory" }), at(60))
+      .items[0].status,
+    "stale",
+  );
+  const next = claim(
+    held,
+    ClaimArgsSchema.parse({ by: "user:amp", queue: "factory" }),
+    at(61),
+    newId,
+  );
+  const jobs = store(held, next.changed);
+  assert(jobs[0].claim!.id !== claimId);
+  for (const outcome of ["failed", "cancelled", "done"] as const) {
+    assertThrows(
+      () =>
+        close(
+          jobs,
+          CloseArgsSchema.parse({
+            by: "user:mac-desk",
+            job,
+            claim: claimId,
+            outcome,
+          }),
+          at(62),
+        ),
+      Error,
+      "is held by another claim, user:amp's since 2026-12-23T10:01:01.000Z",
+    );
+  }
+});
+
+Deno.test("Q3: the holder's claim id is refused from another login for heartbeat and every close", () => {
+  const { jobs, job, claimId } = heldJob();
+  assertThrows(
+    () =>
+      heartbeat(
+        jobs,
+        HeartbeatArgsSchema.parse({
+          by: "user:amp",
+          job,
+          claim: claimId,
+          liveness: "blocked",
+          detail: "x",
+        }),
+        at(1),
+      ),
+    Error,
+    "held by another claim",
+  );
+  for (const outcome of ["done", "failed", "cancelled"] as const) {
+    assertThrows(
+      () =>
+        close(
+          jobs,
+          CloseArgsSchema.parse({
+            by: "user:amp",
+            job,
+            claim: claimId,
+            outcome,
+          }),
+          at(1),
+        ),
+      Error,
+      "held by another claim, user:mac-desk's",
+    );
+  }
+  assertEquals(jobs[0].state, "claimed");
+});
+
+Deno.test("Q4: list after a blocked heartbeat shows that liveness and reason, and the renewed lease keeps the job claimed", () => {
+  const { jobs: held, job, claimId } = heldJob();
+  const reason = "Waiting at Claude Code's folder-trust prompt";
+  const h = heartbeat(
+    held,
+    HeartbeatArgsSchema.parse({
+      by: "user:mac-desk",
+      job,
+      claim: claimId,
+      liveness: "blocked",
+      detail: reason,
+    }),
+    at(50),
+  );
+  const jobs = store(held, h.changed);
+  // At 100 s the claim's first lease (60 s) has run out; the heartbeat at 50 s
+  // renewed it to 110 s, so it is still claimed.
+  for (const full of [false, true]) {
+    const shown = list(
+      jobs,
+      ListArgsSchema.parse({ by: "user:capture", queue: "factory", full }),
+      at(100),
+    );
+    assertEquals(shown.items.length, 1);
+    const [it] = shown.items;
+    assertEquals(it.status, "claimed");
+    assertEquals(it.claim!.by, "user:mac-desk");
+    assertEquals(it.claim!.liveness, "blocked");
+    assertEquals(it.claim!.detail, reason);
+    assertEquals(it.claim!.lastSeenAt, at(50).toISOString());
+    assertEquals(it.claim!.leaseExpiresAt, at(110).toISOString());
+  }
+  assertEquals(
+    list(
+      jobs,
+      ListArgsSchema.parse({ by: "user:capture", state: "stale" }),
+      at(100),
+    ).items,
+    [],
+  );
+  // Nobody else can take it while the renewed lease runs.
+  assertEquals(
+    claim(
+      jobs,
+      ClaimArgsSchema.parse({ by: "user:amp", queue: "factory" }),
+      at(100),
+      ids(),
+    ).items,
+    [],
+  );
+});
+
+Deno.test("Q4: the list step's saved answer carries a blocked heartbeat's liveness and reason", async () => {
+  const hub = hubData();
+  const newId = ids();
+  await runStep(
+    hub.context,
+    "open",
+    "user:capture",
+    (js, now) =>
+      open(
+        js,
+        OpenArgsSchema.parse({
+          by: "user:capture",
+          queue: "factory",
+          title: "build",
+        }),
+        now,
+        newId,
+      ),
+    T0,
+  );
+  await runStep(
+    hub.context,
+    "claim",
+    "user:mac-desk",
+    (js, now) =>
+      claim(
+        js,
+        ClaimArgsSchema.parse({ by: "user:mac-desk", queue: "factory" }),
+        now,
+        newId,
+      ),
+    at(1),
+  );
+  const c = hub.answer("claim").items[0];
+  await runStep(
+    hub.context,
+    "heartbeat",
+    "user:mac-desk",
+    (js, now) =>
+      heartbeat(
+        js,
+        HeartbeatArgsSchema.parse({
+          by: "user:mac-desk",
+          job: c.id,
+          claim: c.claim!.id,
+          liveness: "blocked",
+          detail: "asks which branch",
+        }),
+        now,
+      ),
+    at(2),
+  );
+  await runStep(
+    hub.context,
+    "list",
+    "user:capture",
+    (js, now) => list(js, ListArgsSchema.parse({ by: "user:capture" }), now),
+    at(3),
+  );
+  const [it] = hub.answer("list").items;
+  assertEquals([it.status, it.claim!.liveness, it.claim!.detail], [
+    "claimed",
+    "blocked",
+    "asks which branch",
+  ]);
+});
+
+Deno.test("Q5: the holder, not only the opener, cancels with its claim", () => {
+  const { jobs, job, claimId } = heldJob();
+  assertEquals(jobs[0].openedBy, "user:capture");
+  const out = close(
+    jobs,
+    CloseArgsSchema.parse({
+      by: "user:mac-desk",
+      job,
+      claim: claimId,
+      outcome: "cancelled",
+      result: "not needed",
+    }),
+    at(5),
+  );
+  assertEquals(out.changed[0].state, "closed");
+  assertEquals(out.changed[0].outcome, "cancelled");
+  assertEquals(out.changed[0].closedBy, "user:mac-desk");
+  assertEquals(out.changed[0].result, "not needed");
+  // Without its claim id the holder is not known as the holder.
+  assertThrows(
+    () =>
+      close(
+        jobs,
+        CloseArgsSchema.parse({
+          by: "user:mac-desk",
+          job,
+          outcome: "cancelled",
+        }),
+        at(5),
+      ),
+    Error,
+    "Only user:capture, who opened job",
+  );
+});
+
+Deno.test("Q5: failed is refused from anyone but the current claim, the opener included", () => {
+  const { jobs, job, claimId } = heldJob();
+  const refused: [Record<string, unknown>, string][] = [
+    [{ by: "user:capture" }, "Pass the claim id"],
+    [{ by: "user:capture", claim: claimId }, "held by another claim"],
+    [{ by: "user:amp", claim: claimId }, "held by another claim"],
+    [
+      { by: "user:mac-desk", claim: "00000000-0000-4000-8000-000000000099" },
+      "held by another claim",
+    ],
+    [{ by: "user:mac-desk" }, "Pass the claim id"],
+  ];
+  for (const [who, message] of refused) {
+    assertThrows(
+      () =>
+        close(
+          jobs,
+          CloseArgsSchema.parse({ job, outcome: "failed", ...who }),
+          at(5),
+        ),
+      Error,
+      message,
+      JSON.stringify(who),
+    );
+  }
+  const ok = close(
+    jobs,
+    CloseArgsSchema.parse({
+      by: "user:mac-desk",
+      job,
+      claim: claimId,
+      outcome: "failed",
+      result: "tests red",
+    }),
+    at(5),
+  );
+  assertEquals([ok.changed[0].outcome, ok.changed[0].closedBy], [
+    "failed",
+    "user:mac-desk",
+  ]);
+});
+
+Deno.test("Q5: a job closed as done can't be claimed, renewed or closed again, by anyone", () => {
+  const { jobs: held, newId, job, claimId } = heldJob();
+  const jobs = store(
+    held,
+    close(
+      held,
+      CloseArgsSchema.parse({
+        by: "user:mac-desk",
+        job,
+        claim: claimId,
+        outcome: "done",
+        result: "ok",
+      }),
+      at(5),
+    ).changed,
+  );
+  assertThrows(
+    () =>
+      claim(
+        jobs,
+        ClaimArgsSchema.parse({ by: "user:amp", queue: "factory", job }),
+        at(6),
+        newId,
+      ),
+    Error,
+    "already closed as done",
+  );
+  assertEquals(
+    claim(
+      jobs,
+      ClaimArgsSchema.parse({ by: "user:amp", queue: "factory" }),
+      at(6),
+      newId,
+    ).items,
+    [],
+  );
+  assertThrows(
+    () =>
+      heartbeat(
+        jobs,
+        HeartbeatArgsSchema.parse({
+          by: "user:mac-desk",
+          job,
+          claim: claimId,
+          liveness: "alive",
+        }),
+        at(6),
+      ),
+    Error,
+    "already closed as done by user:mac-desk",
+  );
+  for (
+    const [by, outcome, withClaim] of [
+      ["user:mac-desk", "done", true],
+      ["user:mac-desk", "failed", true],
+      ["user:mac-desk", "cancelled", true],
+      ["user:capture", "cancelled", false],
+    ] as const
+  ) {
+    assertThrows(
+      () =>
+        close(
+          jobs,
+          CloseArgsSchema.parse({
+            by,
+            job,
+            outcome,
+            ...(withClaim ? { claim: claimId } : {}),
+          }),
+          at(6),
+        ),
+      Error,
+      "already closed as done",
+      `${by} ${outcome}`,
+    );
+  }
+});
+
+Deno.test("Q7: the example grants give no login any action on the queue behavior itself", async () => {
+  // swamp serve enforces grants; only a real hub shows a direct run refused.
+  // The package owns the example it ships: tools get run on the five queue
+  // workflows and read on the queue's data, and nothing on the behavior.
+  const grants = (parse(
+    await Deno.readTextFile(
+      new URL("../../docs/hub/grants-queue.yaml", import.meta.url),
+    ),
+  ) as {
+    grants: {
+      subject: string;
+      effect: string;
+      actions: string[];
+      resource: string;
+    }[];
+  }).grants;
+  assert(grants.length > 0);
+  const workflows = Object.keys(model.methods).map((m) =>
+    `workflow:@puddleworks/agent-exchange-queue-${m}`
+  );
+  for (const g of grants) {
+    const where = `${g.subject} ${g.actions} ${g.resource}`;
+    assertEquals(g.effect, "allow", where);
+    if (g.resource === "data:agent-exchange-queue") {
+      assertEquals(g.actions, ["read"], where);
+    } else {
+      assert(workflows.includes(g.resource), where);
+      assertEquals(g.actions, ["run"], where);
+    }
+  }
+  // Every login that claims can also heartbeat and close.
+  for (const subject of new Set(grants.map((g) => g.subject))) {
+    const runs = grants.filter((g) =>
+      g.subject === subject && g.actions.includes("run")
+    ).map((g) => g.resource);
+    if (runs.some((r) => r.endsWith("-claim"))) {
+      for (const step of ["heartbeat", "close"]) {
+        assert(
+          runs.includes(`workflow:@puddleworks/agent-exchange-queue-${step}`),
+          `${subject} ${step}`,
+        );
+      }
+    }
+  }
+});
+
+Deno.test("Q8: the package ships the queue, its five workflows and the example grants", async () => {
+  const manifest = parse(
+    await Deno.readTextFile(new URL("../../manifest.yaml", import.meta.url)),
+  ) as { models: string[]; workflows: string[]; additionalFiles: string[] };
+  assert(manifest.models.includes("queue.ts"));
+  for (const m of Object.keys(model.methods)) {
+    assert(manifest.workflows.includes(`workflow-queue-${m}.yaml`), m);
+  }
+  assert(manifest.additionalFiles.includes("docs/hub/grants-queue.yaml"));
+  assertEquals(model.type, "@puddleworks/agent-exchange/queue");
+  assertEquals(Object.keys(model.globalArguments.shape), []);
 });
