@@ -3438,7 +3438,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.27.6",
+  version: "2026.12.28.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -3535,6 +3535,12 @@ export const model = {
       toVersion: "2026.12.27.6",
       description:
         "A run stopped at its time limit (exit 143) is reported as out of time, so a lead start that runs out names startTimeoutMs. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.28.1",
+      description:
+        "Tests and docs for version 3 of request 44e19b0f; the Git exchange and the queue behave as in 2026.12.27.6. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],

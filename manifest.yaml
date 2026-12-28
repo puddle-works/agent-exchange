@@ -1,6 +1,6 @@
 manifestVersion: 1
 name: "@puddleworks/agent-exchange"
-version: "2026.12.27.6"
+version: "2026.12.28.1"
 description: "Herdr agent exchange: hand work between Capture, Factory and Herdr agents as handoffs committed to a Git exchange, with questions, decisions and receipts recorded beside them, start a factory lead on one in one phrase, shown in a tab of the Herdr window, report whether each lead and helper terminal is live with its request and tab (giving one a tab only when asked), and run fresh Herdr reviewers or workers whose replies are recorded there, or one review round of an exact commit with its request and verdict records, plus a work queue for a swamp serve hub that knows no tool (open, claim with a lease, heartbeat with liveness, close, list); the Git exchange needs Herdr (`hc`) and Nightwire's role templates."
 repository: "https://github.com/puddle-works/agent-exchange"
 license: MIT

@@ -280,7 +280,12 @@ Its spec is version 2 of the same request, described in
 [`spec/requests/44e19b0f-c032-454e-818b-b9902c14860e/revision-v2.md`](spec/requests/44e19b0f-c032-454e-818b-b9902c14860e/revision-v2.md)
 and agreed on 26 Dec 2026, specHash `3c2f000e…4ff8` (Mark's QSPEC (a), 24 Dec
 2026, and Y458 keep; see [ADR-0002](docs/adr/0002-a-work-queue-on-the-hub.md)).
-Anything in the queue beyond version 2 needs a new spec.
+Version 3 of the request, specHash `0bf33c84…c8d5`, is copied in
+[`spec/requests/44e19b0f-c032-454e-818b-b9902c14860e/outcome-spec.v3.json`](spec/requests/44e19b0f-c032-454e-818b-b9902c14860e/outcome-spec.v3.json).
+Against version 2 it changes only R6's example answer and the out-of-scope line
+on starting the build: whether a handoff also starts the build follows request
+#335 (0e468a86) version 2, the owner's answer Y1188 (a). The queue's criteria Q1
+to Q8 are unchanged. Anything in the queue beyond version 3 needs a new spec.
 
 The `terminals` and `giveTab` methods and the "are the leads alive" recipe
 (`workflow-agent-exchange-recipe-leads-alive.yaml`, `terminals` with no inputs;

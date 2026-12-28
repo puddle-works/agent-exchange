@@ -215,8 +215,10 @@ handoffs, recipes or leads.
    "Waiting at Claude Code's folder-trust prompt". The queue shows this to
    everyone. It never answers the agent's question; a person does.
 4. **Close.** The tool closes the job as `done` or `failed`, with a result such
-   as a build result's address. The opener, or the holder, can close it as
-   `cancelled` instead.
+   as a build result's address. The opener, or the holder with its claim id, can
+   close it as `cancelled` instead. Only the current claim can close it as
+   `done` or `failed`, and a closed job can't be claimed, renewed or closed
+   again.
 
 A job's title, body and named values, the claim's worker, the heartbeat's reason
 and the result are kept exactly as given. They are data (`data: true`), so on a

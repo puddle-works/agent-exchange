@@ -106,6 +106,85 @@
         "after": "publish",
         "version": "2026.12.03.1"
       }
+    },
+    {
+      "id": "Q1",
+      "tests": [
+        "claim takes the oldest free job in its own queue, skipping live claims",
+        "Q1: claims the hub runs one after the other, from different logins, get different jobs, then Nothing to claim",
+        "Q1: with one job, the second login's claim gets Nothing to claim, not the same job",
+        "each queue workflow runs its method as the run's login, with inputs the method takes"
+      ],
+      "manual": {
+        "check": "Two claims sent at the same moment are run one after the other by swamp serve's per-behavior lock; only a real hub shows that. The tests check what the queue owns, with a hand-built context: each claim reads the jobs as the last step saved them, and every queue workflow runs on the one behavior, agent-exchange-queue. Not run here: needs a real swamp serve hub, which waits for the owner's approval (Q8).",
+        "by": "not yet run",
+        "passed": null
+      }
+    },
+    {
+      "id": "Q2",
+      "tests": [
+        "a lease is stale from the instant it runs out, not a moment before",
+        "after a lease runs out and another claims the job, the old holder is refused",
+        "list shows each job's state now and filters by state and queue",
+        "Q2: after a lapsed lease is taken, the old holder's close as failed or cancelled is refused, naming the new holder"
+      ]
+    },
+    {
+      "id": "Q3",
+      "tests": [
+        "a claim id is refused from a different login",
+        "Q3: the holder's claim id is refused from another login for heartbeat and every close",
+        "each queue workflow runs its method as the run's login, with inputs the method takes"
+      ]
+    },
+    {
+      "id": "Q4",
+      "tests": [
+        "Q4: list after a blocked heartbeat shows that liveness and reason, and the renewed lease keeps the job claimed",
+        "Q4: the list step's saved answer carries a blocked heartbeat's liveness and reason",
+        "a heartbeat on a lapsed lease nobody took renews it, keeping the claim's lease length"
+      ]
+    },
+    {
+      "id": "Q5",
+      "tests": [
+        "only the holder closes as done; the opener can cancel without a claim; a closed job stays closed",
+        "the opener can only cancel, and closed or other-queue jobs can't be claimed",
+        "Q5: the holder, not only the opener, cancels with its claim",
+        "Q5: failed is refused from anyone but the current claim, the opener included",
+        "Q5: a job closed as done can't be claimed, renewed or closed again, by anyone"
+      ]
+    },
+    {
+      "id": "Q6",
+      "tests": [
+        "opening with a key returns the job until it closes, and only in its own queue",
+        "a key only finds the same opener's job"
+      ]
+    },
+    {
+      "id": "Q7",
+      "tests": [
+        "Q7: the example grants give no login any action on the queue behavior itself",
+        "each queue workflow runs its method as the run's login, with inputs the method takes"
+      ],
+      "manual": {
+        "check": "swamp serve enforces grants, so a direct run of the behavior being refused shows only on a real hub. The tests check the example grants the package ships and that every workflow passes run.initiatedBy as by. Not run here: needs a real swamp serve hub, which waits for the owner's approval (Q8).",
+        "by": "not yet run",
+        "passed": null
+      }
+    },
+    {
+      "id": "Q8",
+      "tests": [
+        "Q8: the package ships the queue, its five workflows and the example grants"
+      ],
+      "manual": {
+        "check": "Publishing and the owner's approval of a hub are outside the package's tests. Not run here: needs a real swamp serve hub, which waits for the owner's approval (Q8).",
+        "by": "not yet run",
+        "passed": null
+      }
     }
   ]
 }
