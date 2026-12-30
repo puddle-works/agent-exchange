@@ -5,9 +5,10 @@ handoffs committed to a Git exchange, with the questions, decisions and receipts
 agents leave beside them, start a factory lead on a claimed handoff, and, in one
 phrase, hand a request to factory and start a factory lead on it, shown in a tab
 of the Herdr window and told to build; report whether each lead and helper
-terminal is live, with its request and its tab; run fresh Herdr reviewers or
-workers whose replies are recorded there; and run one review round of an exact
-commit, with a record of what was asked and a verdict that names it.
+terminal is live, with its request and its tab; report where one handoff stands;
+run fresh Herdr reviewers or workers whose replies are recorded there; and run
+one review round of an exact commit, with a record of what was asked and a
+verdict that names it.
 
 Starting agents (`invokeAndParse`, `reviewRound`, `startLead`,
 `handAndStartLead`) needs Herdr: set `hcBin` to its `hc` CLI (herdr-core), and
@@ -112,6 +113,55 @@ recording the build result and the router test, are on
 [Capture steps for a factory build](https://github.com/puddle-works/agent-exchange/blob/main/docs/capture-steps.md).
 They work with or without the exchange: a team that installs only Capture and a
 factory follows that page.
+
+**Where a handoff stands.** Three more phrases only look:
+
+- **"status of handoff request-791-v1"** (or "what's the status of the handoff
+  request-791-v1", or a request number in place of the name): where that handoff
+  stands. Its stage (open, claimed, closed or cancelled) with the date and
+  commit of each of its records, its questions, decisions and receipts with the
+  unanswered questions by number, its lead's terminal and whether it is live,
+  its out/ records with the latest verdict of each kind of review, and whether
+  the exchange has changes that aren't committed. For example:
+
+  ```text
+  factory/request-791-v1: closed
+  - syn.md 2026-12-29 15:40 (a1b2c3d), syn-ack.md 2026-12-29 15:58 (e4f5a6b), ack.md 2026-12-30 09:12 (c7d8e9f)
+  - questions 1, decisions 1, unanswered none
+  - lead t1cf: not live
+  - out/ records 22; latest verdicts: plan r2 PASS, code r4 PASS
+  - exchange: clean
+  ```
+
+- **"how is request 791's handoff doing"** (with or without "request" and "#"):
+  the same for request 791's handoff with the highest version, shorter:
+
+  ```text
+  factory/request-791-v1: claimed
+  - lead t1cf: live, working, "request 791 build"
+  - out/ records 9; latest verdicts: plan r2 PASS, code r1 FAIL
+  - exchange: 1 changed path, none under this handoff
+  ```
+
+- **"is the lead on request 791 live"** (or "for", or "alive"): one line about
+  the lead of request 791's handoff with the highest version, such as
+  `factory/request-791-v1: lead t1cf is live (working, "request 791 build").`
+
+  A lead is live when hc shows its terminal running a program that isn't a
+  shell, not live when it doesn't, "not found" when hc doesn't know the
+  terminal, and "unknown", with the reason, when `hc` is missing or fails (the
+  rest of the answer is still given). A record or note that isn't committed yet
+  says "uncommitted". These three phrases only look: they run git read commands
+  in the exchange and `hc get`, and change nothing. With no such handoff, the
+  answer is "No handoff by that name or request number in the exchange."
+
+  They are answered without asking for your yes once `status` is listed as a
+  method that only reads, in the desk's `puddlerouter.yaml`:
+
+  ```yaml
+  reads:
+    - "@puddleworks/agent-exchange status"
+  ```
 
 ## The exchange
 
@@ -327,18 +377,25 @@ version 1, hash
 later requests, each with its outcome spec and change plan in `spec/requests/`:
 the one-phrase lead is
 [request 0e468a86](http://127.0.0.1:3002/requests/0e468a86-b373-4b97-98b7-a2e4d1d754ba),
-version 2, and the review round is request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370,
+version 2, the review round is request 1d2d2d86-cdd9-444a-ba06-8e56b7c60370,
 version 1, hash
-`d60b94527b98198e2e9fde1341982e79d73eb33fbe9b62494ed3e0fbc0ece28e`.
+`d60b94527b98198e2e9fde1341982e79d73eb33fbe9b62494ed3e0fbc0ece28e`, and `status`
+is request 2773c288-90fb-493f-8443-928bfc3dae40, version 1, hash
+`c88415d4a516cb459ac00ef4f6c66c69838cc61fdcd0da77bc43b2a9fe7d1cf5`.
 
 - Extension: `@puddleworks/agent-exchange` in
   `extensions/models/agent_exchange.ts`
 - Workflows: `@puddleworks/agent-exchange` (`run` with a number),
   `@puddleworks/agent-exchange-recipe` ("hand #N to factory",
   `handAndStartLead`), `@puddleworks/agent-exchange-recipe-start-lead` ("start a
-  factory lead on, for or looking at #N", `handAndStartLead`) and
+  factory lead on, for or looking at #N", `handAndStartLead`),
   `@puddleworks/agent-exchange-recipe-pick-up` ("pick up the last thing from
-  capture", `run` with 0). puddlerouter reads each recipe workflow's
+  capture", `run` with 0), `@puddleworks/agent-exchange-recipe-leads-alive`
+  ("are the leads alive", `terminals`), and `status`'s three:
+  `@puddleworks/agent-exchange-recipe-status` ("status of handoff <name>"),
+  `@puddleworks/agent-exchange-recipe-status-request` ("how is request N's
+  handoff doing") and `@puddleworks/agent-exchange-recipe-lead-live` ("is the
+  lead on request N live"). puddlerouter reads each recipe workflow's
   `puddlerouterRecipe` tag and runs the method itself.
 - Delivery method: `packaged_script`
 
@@ -370,7 +427,8 @@ and `handAndStartLead` add `terminal` and `record`; `question`, `decision` and
 `receipt` add `record`; `list` adds `questions`) and `text` is the answer.
 `terminals` also writes `terminals`, one entry per terminal (`address`, `role`,
 `live`, `records`, `requests`, `tab`, and `why` when there is no tab), and
-leaves `items` empty. `reviewRound` writes `round` (see
+leaves `items` empty. `status` also writes `status`, one entry per handoff found
+(see below). `reviewRound` writes `round` (see
 [Run a review round](#run-a-review-round-reviewround)) and leaves `items` empty.
 
 - `run(number)`, what the pick-up recipe calls (with 0). `number > 0`: hand that
@@ -707,6 +765,47 @@ leaves `items` empty. `reviewRound` writes `round` (see
   [ADR-0008](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0008-terminal-liveness-is-not-queue-liveness.md)
   and
   [ADR-0009](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0009-a-tab-only-when-asked.md).
+
+- `status(to, handoff)`, what the three status recipes call: one handoff's whole
+  picture, read only. `to` defaults to `factory`. `handoff` is a folder name,
+  such as `request-791-v1` (read in lowercase), or a Capture request number,
+  such as `791`, meaning that request's `request-791-v<m>` handoff with the
+  highest m, from any sender. A name under two senders gets one block each,
+  headed "(from <sender>)". It reads the working tree and runs only
+  `git log --diff-filter=A` over the handoff's records,
+  `git --no-optional-locks status` (so the index is never written) and
+  `hc get <terminal> --json` at 3 s each, run together. It writes no file and
+  makes no commit. Each `status` entry holds:
+  - `stage` and `records`: syn.md, syn-ack.md, ack.md and cancel.md, those that
+    exist, each with the short `commit` and the `date` of the commit that added
+    it, or `uncommitted: true`;
+  - `notes`: the counts of `question-N.md`, `decision-N.md` and `receipt-N.md`,
+    the `unanswered` question numbers (no decision's second line answers them)
+    and the notes not committed;
+  - `leadRecord` (`workspaces/<to>/out/<to>/<handoff>-lead.md`, or null) and
+    `leads`: each `terminal: <id>` line in it, with `status` live, not live (by
+    `terminals`' rule), not found, or unknown with a `reason`, and hc's `state`
+    and `title`;
+  - `outRecords`: every file in `workspaces/<to>/out/<to>/` named `<handoff>-…`,
+    dated as the records are, and `verdicts`: for each review kind and round
+    (from `<handoff>-[<kind>-]r<N>-verdict….md`; no kind is "review"), the
+    latest file's first line, PASS, FAIL or unreadable;
+  - `exchange`: `clean`, the number of `changed` and untracked paths, and those
+    `underHandoff` (its folder and its out/ records);
+  - `text`, `shortText` and `leadText`: the three recipes' answers.
+
+  The method's `text` is the entries' `text`; with nothing found it is "No
+  handoff by that name or request number in the exchange." and there is no
+  `status`. Reasons write the exchange's path as "the exchange" and your home
+  folder as `~`. How it reads each part is in
+  [ADR-0017](https://github.com/puddle-works/agent-exchange/blob/main/docs/adr/0017-one-handoffs-status-read-only.md).
+
+  ```bash
+  swamp behavior run agent-exchange-model status --repo-dir ~/dev/puddleworks-desk \
+    --input handoff=request-791-v1
+  swamp behavior run agent-exchange-model status --repo-dir ~/dev/puddleworks-desk \
+    --input handoff=791 --literal-inputs
+  ```
 
 ### Run a review round (`reviewRound`)
 
