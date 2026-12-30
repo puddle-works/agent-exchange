@@ -3654,12 +3654,14 @@ async function statusHandoffs(
   recipient: string,
   handoff: string,
 ): Promise<Array<{ from: string; name: string; path: string }>> {
+  const bySender = (a: { from: string }, b: { from: string }) =>
+    a.from < b.from ? -1 : a.from > b.from ? 1 : 0;
   if (!/^[0-9]+$/.test(handoff)) {
     const name = checkName("handoff", handoff);
     return (await findHandoff(dir, recipient, name)).map((h) => ({
       ...h,
       name,
-    }));
+    })).sort(bySender);
   }
   const number = Number(handoff);
   const found: Array<
@@ -3685,8 +3687,7 @@ async function statusHandoffs(
     if (!(e instanceof Deno.errors.NotFound)) throw e;
   }
   const top = Math.max(...found.map((h) => h.version));
-  return found.filter((h) => h.version === top)
-    .sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0)
+  return found.filter((h) => h.version === top).sort(bySender)
     .map(({ version: _version, ...h }) => h);
 }
 
