@@ -4366,7 +4366,7 @@ export const model = {
     },
     status: {
       description:
-        "One handoff's whole picture, read only: its stage (open, claimed, closed or cancelled) with the commit and date of each of syn.md, syn-ack.md, ack.md and cancel.md; its questions, decisions and receipts, with the unanswered questions by number; each terminal its lead record names, live, not live, not found or unknown by hc get; its out/ records with the latest verdict per review kind and round; and whether the exchange's working tree is clean. handoff is a folder name, such as request-791-v1, or a Capture request number, meaning its handoff with the highest version. It runs only git read commands and hc get.",
+        "One handoff's whole picture, read only: its stage with the commit and date of each record; its questions, decisions and receipts, with the unanswered questions; each lead terminal as live, not live, not found or unknown by hc get; its out/ records with the latest verdict per kind and round; and whether the exchange is clean. handoff is a folder name, such as request-791-v1, or a request number, meaning its handoff with the highest version. Runs only git reads and hc get.",
       arguments: StatusArgsSchema,
       execute: (
         args: z.input<typeof StatusArgsSchema>,
