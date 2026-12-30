@@ -1,0 +1,120 @@
+{
+  "format": "puddleworks.dev/outcome-spec/v1",
+  "request": {
+    "id": "2773c288-90fb-493f-8443-928bfc3dae40",
+    "title": "Agent-exchange handoff and lead liveness status",
+    "initialDescription": "For a handoff in the agent exchange, reports which of syn, syn-ack and ack exist. It reads the lead record to find the terminal, then calls `hc get` to report whether that lead is live, what state it is in and its title. It also lists the out/ records for the handoff and whether the exchange working tree is clean.\n\nDredge found this in 3 agent sessions (Claude Code) and suggests a behavior named @puddleworks/exchange-handoff-status. Scores out of 10: swampability 7, fun 5, enterprisiness 5.7. Seen in 3 threads.\n\nClaude Code (3):\n- (local path removed)\n- (local path removed)\n- (local path removed)",
+    "currentProcess": "Done by hand in Claude Code sessions today. Commands seen:\n- hc get t4c --json\n- ls (local path removed)\n- git -C (local path removed) status --short\n- git -C (local path removed) log --oneline -8\n- hc get t4c --json | python3 -c \"import json,sys; d=json.load(sys.stdin); print(d['state'], d['status'])\"\n- cd ~/git/agent-exchange/workspaces; for d in */in/*/*/; do s=\"\"; [ -f $d/syn.md ] && s=\"syn\"; [ -f $d/syn-ack.md ] && s=\"$s,claimed\"; [ -f $d/ack.md ] && s=\"$s,closed\"; echo \"$d $s\"; done\n- cd (local path removed) && git status --short && git log --oneline -5 && ls -la workspaces/factory/in/from-capture/request-791-v1/ && cat workspaces/factory/in/from-capture/request-791-v1/syn.md; echo \"HC_TERMINAL_ID=$HC_TERMINAL_ID\"\n- cd (local path removed) && cat workspaces/factory/in/from-capture/request-791-v1/syn-ack.md; echo ---; git show --stat 42ec356 501bbed | head -40; echo; ls workspaces/factory/out/factory/ | grep -i 791; git show 501bbed | head -60",
+    "url": "http://127.0.0.1:3002/requests/2773c288-90fb-493f-8443-928bfc3dae40"
+  },
+  "specification": {
+    "version": 1,
+    "kind": "app",
+    "problemStatement": "To see where a handoff stands, agents check by hand in the agent exchange. They look for syn.md, syn-ack.md and ack.md, read the lead record to find the lead's terminal, run 'hc get' on it, list the handoff's out/ records and run git status on the exchange. @puddleworks/agent-exchange has list, which shows open handoffs only, and terminals, which shows every lead's liveness. No method gives one handoff's whole picture, and no recipe answers it.",
+    "desiredOutcome": "A new version of @puddleworks/agent-exchange (not a new extension). It adds a read-only status method that, for one handoff, reports its stage and records, its lead's terminal and whether that lead is live, its out/ records with their latest verdicts, and whether the exchange's working tree is clean. Puddlerouter recipes answer it without calling a model.",
+    "scope": {
+      "in": [
+        "status(to, handoff). The handoff is given by its folder name, such as request-791-v1, or by a Capture request number, which means that request's handoff with the highest version. to defaults to factory",
+        "Stage: open (syn.md only), claimed (syn-ack.md), closed (ack.md) or cancelled (cancel.md). Each record is shown with the commit and date that added it",
+        "The handoff's question, decision and receipt files are counted, and its unanswered questions are listed by number",
+        "Lead: each lead record for the handoff (workspaces/<to>/out/<to>/<handoff>-lead.md) with its terminal. For each terminal, 'hc get <terminal> --json' gives live or not live (using the same test as terminals), its state and its title. A terminal hc does not know is reported as 'not found'",
+        "out/ records: every file in workspaces/<to>/out/<to>/ whose name starts with '<handoff>-', by name, with the commit date. For each review kind and round, the latest verdict file's PASS or FAIL",
+        "Exchange working tree: clean, or the number of changed and untracked paths with the ones under this handoff's folders named",
+        "The puddlerouter recipes for the example phrases, shipped inside @puddleworks/agent-exchange beside its existing ones",
+        "The README section on status and its recipes, including the line to add under reads in puddlerouter.yaml"
+      ],
+      "out": [
+        "Changing list, terminals or any method that writes",
+        "Starting, stopping, giving a tab to or messaging a lead",
+        "Committing, cleaning or stashing the exchange's working tree",
+        "Reading the contents of out/ records beyond a verdict's first line",
+        "A status of every handoff at once. list and terminals cover the overview"
+      ]
+    },
+    "constraints": [
+      "Read-only: it runs only git read commands in the exchange and 'hc get'. It writes no file and makes no commit",
+      "Answered without calling any model",
+      "If hc is missing or fails, the lead is reported as 'unknown' with the reason, and the rest of the status is still given",
+      "Answers write the exchange's paths relative to the exchange and hold no absolute home paths",
+      "Tests use a temporary exchange repository and a fake hc through a test seam, and run offline on macOS and on Linux in podman"
+    ],
+    "assumptions": [
+      "Lead records keep their current form: a first line 'terminal: <id>'",
+      "Verdict files keep their current form: 'verdict' in the name and a first line 'verdict: PASS' or 'verdict: FAIL'"
+    ],
+    "acceptanceCriteria": [
+      {
+        "id": "AC1",
+        "text": "For made-up handoffs in each stage (open, claimed, closed and cancelled), status reports that stage and each record with its commit and date."
+      },
+      {
+        "id": "AC2",
+        "text": "A request number resolves to that request's handoff with the highest version. A number with no handoff gives the whenEmpty answer."
+      },
+      {
+        "id": "AC3",
+        "text": "Using a fake hc, a lead terminal that is live, one that is not live, one hc does not know, and hc missing are reported as live, not live, 'not found' and 'unknown' respectively."
+      },
+      {
+        "id": "AC4",
+        "text": "out/ records for the handoff are listed, other handoffs' records are not, and the latest verdict per review kind and round is shown as PASS or FAIL."
+      },
+      {
+        "id": "AC5",
+        "text": "A clean exchange is reported clean. With an uncommitted file under the handoff's folder and one elsewhere, it reports 2 changed paths and names the one under the handoff."
+      },
+      {
+        "id": "AC6",
+        "text": "After status, the exchange's HEAD, index and working tree are unchanged, and no hc command other than 'hc get' ran."
+      },
+      {
+        "id": "AC7",
+        "text": "Through puddlerouter, the example phrases are answered by the recipe with no LLM call. The existing agent-exchange recipes give the same answers as before."
+      }
+    ],
+    "recipe": {
+      "examples": [
+        {
+          "phrase": "status of handoff request-791-v1",
+          "answer": "factory/request-791-v1: closed\n- syn.md 2026-12-29 15:40, syn-ack.md 2026-12-29 15:58, ack.md 2026-12-30 09:12\n- questions 1, decisions 1, unanswered none\n- lead t1cf: not live\n- out/ records 22; latest verdicts: plan r2 PASS, code r4 PASS\n- exchange: clean"
+        },
+        {
+          "phrase": "how is request 791's handoff doing",
+          "answer": "factory/request-791-v1: claimed\n- lead t1cf: live, working, \"request 791 build\"\n- out/ records 9; latest verdicts: plan r2 PASS, code r1 FAIL\n- exchange: 1 changed path, none under this handoff"
+        },
+        {
+          "phrase": "is the lead on request 791 live",
+          "answer": "factory/request-791-v1: lead t1cf is live (working, \"request 791 build\")."
+        }
+      ],
+      "pieces": [],
+      "whenEmpty": "No handoff by that name or request number in the exchange.",
+      "candidateExtensions": [
+        "@puddleworks/agent-exchange"
+      ]
+    },
+    "effects": {
+      "kind": "read",
+      "changes": []
+    },
+    "risk": "low",
+    "complexity": "small"
+  },
+  "agreement": {
+    "agreedBy": {
+      "name": "(name removed)",
+      "email": ""
+    },
+    "agreedAt": "2026-12-30T15:42:12.816Z",
+    "specHash": "c88415d4a516cb459ac00ef4f6c66c69838cc61fdcd0da77bc43b2a9fe7d1cf5"
+  },
+  "participants": [
+    {
+      "role": "outcome_owner",
+      "name": "(name removed)",
+      "email": ""
+    }
+  ],
+  "openQuestions": [],
+  "exportedAt": "2026-12-30T15:47:41.232Z"
+}
