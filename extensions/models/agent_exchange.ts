@@ -190,6 +190,18 @@ export const ReviewRoundArgsSchema = z.object({
   ).meta({ data: true }),
 });
 
+/** Arguments for `status`. */
+export const StatusArgsSchema = z.object({
+  to: z.string().default("factory").describe(
+    "Who the handoff is addressed to, such as factory: workspaces/<to>/in/. Leave it unset for factory.",
+  ),
+  // A string or a whole number, so a recipe's int capture passed with
+  // --literal-inputs fits; the method reads it as text (AX960-P6).
+  handoff: z.union([z.string(), z.number().int().positive()]).describe(
+    "The handoff's folder name, such as request-791-v1, or a Capture request number, such as 791, meaning that request's handoff with the highest version.",
+  ),
+});
+
 /** One handoff in an answer. */
 export const ItemSchema = z.object({
   to: z.string(),
@@ -263,6 +275,94 @@ export const ReviewRoundSchema = z.object({
 /** One review round from reviewRound. */
 export type ReviewRound = z.infer<typeof ReviewRoundSchema>;
 
+/** One record of a handoff, with the commit that added it. */
+export const DatedRecordSchema = z.object({
+  /** The file's name. */
+  name: z.string(),
+  /** Its path, relative to the exchange. */
+  path: z.string(),
+  /** The short id of the commit that added it, or null when uncommitted. */
+  commit: z.string().nullable(),
+  /** That commit's date, "YYYY-MM-DD HH:MM" in its own offset, or null. */
+  date: z.string().nullable(),
+  /** Whether it is in the working tree but not committed. */
+  uncommitted: z.boolean(),
+});
+/** One record of a handoff, with the commit that added it. */
+export type DatedRecord = z.infer<typeof DatedRecordSchema>;
+
+/** One lead terminal a handoff's lead record names, as `hc get` shows it. */
+export const LeadStatusSchema = z.object({
+  terminal: z.string(),
+  /** live and not live by terminals' rule; not found when hc doesn't know it. */
+  status: z.enum(["live", "not live", "not found", "unknown"]),
+  /** hc's status.state, such as working, when hc answered. */
+  state: z.string().optional(),
+  /** The terminal's title, when hc answered. */
+  title: z.string().optional(),
+  /** Why it is unknown. */
+  reason: z.string().optional(),
+});
+/** One lead terminal in a status answer. */
+export type LeadStatus = z.infer<typeof LeadStatusSchema>;
+
+/** The latest verdict file of one review kind and round. */
+export const VerdictStatusSchema = z.object({
+  /** The name's kind, such as plan or code; review when the name has none. */
+  kind: z.string(),
+  /** The name's rN, or null when it has none. */
+  round: z.number().int().nullable(),
+  /** The first line's verdict, or unreadable. */
+  verdict: z.enum(["PASS", "FAIL", "unreadable"]),
+  /** The file, relative to the exchange. */
+  file: z.string(),
+});
+/** The latest verdict of one kind and round. */
+export type VerdictStatus = z.infer<typeof VerdictStatusSchema>;
+
+/** One handoff's whole picture, from `status`. */
+export const HandoffStatusSchema = z.object({
+  to: z.string(),
+  from: z.string(),
+  name: z.string(),
+  /** The handoff's folder, relative to the exchange. */
+  path: z.string(),
+  stage: z.enum(["open", "claimed", "closed", "cancelled"]),
+  /** syn.md, syn-ack.md, ack.md and cancel.md, those that exist. */
+  records: z.array(DatedRecordSchema),
+  notes: z.object({
+    questions: z.number().int(),
+    decisions: z.number().int(),
+    receipts: z.number().int(),
+    /** Question numbers no decision answers. */
+    unanswered: z.array(z.number().int()),
+    /** Notes in the folder that are not committed. */
+    uncommitted: z.array(z.string()),
+  }),
+  /** workspaces/<to>/out/<to>/<handoff>-lead.md, or null when there is none. */
+  leadRecord: z.string().nullable(),
+  leads: z.array(LeadStatusSchema),
+  /** Every file in workspaces/<to>/out/<to>/ named <handoff>-…, by name. */
+  outRecords: z.array(DatedRecordSchema),
+  /** The latest verdict per kind and round. */
+  verdicts: z.array(VerdictStatusSchema),
+  exchange: z.object({
+    clean: z.boolean(),
+    /** Changed and untracked paths in the working tree. */
+    changed: z.number().int(),
+    /** Those under this handoff's folder or its out/ records. */
+    underHandoff: z.array(z.string()),
+  }),
+  /** Stage, records, notes, lead, out/ and exchange lines. */
+  text: z.string(),
+  /** Stage, lead, out/ and exchange lines. */
+  shortText: z.string(),
+  /** One line: the lead's liveness. */
+  leadText: z.string(),
+});
+/** One handoff's whole picture, from `status`. */
+export type HandoffStatus = z.infer<typeof HandoffStatusSchema>;
+
 /** What the result resource holds: the app spec's output. */
 const RESULT_DESCRIPTION = [
   "The handoff it opened or claimed, as text: its path in the exchange, ",
@@ -311,6 +411,8 @@ export const ResultSchema = z.object({
   terminals: z.array(TerminalSchema).optional(),
   /** reviewRound: the round. */
   round: ReviewRoundSchema.optional(),
+  /** status: each handoff found, one per sender. */
+  status: z.array(HandoffStatusSchema).optional(),
   ranAt: z.iso.datetime(),
 });
 /** One run's result, as written to the result resource. */
@@ -338,6 +440,8 @@ export interface Answer {
   terminals?: Terminal[];
   /** reviewRound: the round. */
   round?: ReviewRound;
+  /** status: each handoff found, one per sender. */
+  status?: HandoffStatus[];
 }
 
 // ------------------------------------------------------------ outside calls
@@ -3388,6 +3492,561 @@ export async function giveTab(
   );
 }
 
+// ------------------------------------------------------------ one handoff's status
+
+const STATUS_EMPTY =
+  "No handoff by that name or request number in the exchange.";
+/** The stage records, in the order the records line shows them. */
+const STAGE_FILES = ["syn.md", "syn-ack.md", "ack.md", "cancel.md"] as const;
+const NOTE_FILE = /^(question|decision|receipt)-([1-9][0-9]*)\.md$/;
+const VERDICT_LINE = /^verdict: (PASS|FAIL)\s*$/;
+/** A verdict file's name after `<handoff>-`: `[<kind>-]r<N>-verdict…`. */
+const ROUND_VERDICT = /^(?:(.+)-)?r([1-9][0-9]*)-verdict/;
+/** …or `[<kind>-]verdict…` with no round. */
+const KIND_VERDICT = /^(?:(.+?)-)?verdict/;
+
+/** A verdict file's kind and round. */
+type Parsed = { kind: string; round: number | null };
+
+/**
+ * The kind and round of a verdict file from its name after `<handoff>-`, or
+ * null when the name doesn't say verdict. No kind is "review"; no rN is a
+ * round of null, such as after-publish-verdict.md.
+ */
+function verdictName(rest: string): Parsed | null {
+  if (!rest.includes("verdict")) return null;
+  const withRound = ROUND_VERDICT.exec(rest);
+  if (withRound) {
+    return { kind: withRound[1] ?? "review", round: Number(withRound[2]) };
+  }
+  return { kind: KIND_VERDICT.exec(rest)?.[1] ?? "review", round: null };
+}
+
+/**
+ * A reason as the answer gives it: the exchange's path written as "the
+ * exchange" and the home folder as ~, so no answer holds a home path (P5).
+ */
+function tidy(text: string, settings: GlobalArgs): string {
+  let out = text;
+  const dir = settings.exchangeDir.replace(/\/+$/, "");
+  if (dir) out = out.replaceAll(dir, "the exchange");
+  const home = (Deno.env.get("HOME") ?? "").replace(/\/+$/, "");
+  if (home) out = out.replaceAll(home, "~");
+  return out;
+}
+
+/** When the commit that last added each path was made. */
+interface Added {
+  commit: string;
+  date: string;
+  /** Seconds since 1970, for ordering. */
+  at: number;
+}
+
+/**
+ * The commit that added each path under `pathspecs` (the newest add, if a
+ * path was added more than once). Renames count as adds.
+ */
+async function addedBy(
+  deps: Deps,
+  pathspecs: string[],
+): Promise<Map<string, Added>> {
+  const out = await deps.git([
+    "log",
+    "--no-renames",
+    "--diff-filter=A",
+    "--name-only",
+    "--format=%x01%h%x02%ad%x02%at",
+    "--date=format:%Y-%m-%d %H:%M",
+    "--",
+    ...pathspecs,
+  ]);
+  const added = new Map<string, Added>();
+  if (out.code !== 0) {
+    if (/does not have any commits|bad default revision/i.test(out.stderr)) {
+      return added;
+    }
+    throw new Error(
+      `git log failed in the exchange: ${
+        (out.stderr || out.stdout).trim().slice(0, 400)
+      }`,
+    );
+  }
+  for (const chunk of out.stdout.split("\x01").slice(1)) {
+    const [header, ...names] = chunk.split("\n");
+    const [commit, date, at] = header.split("\x02");
+    for (const name of names) {
+      if (name && !added.has(name)) {
+        added.set(name, { commit, date, at: Number(at) });
+      }
+    }
+  }
+  return added;
+}
+
+/** The working tree's changed and untracked paths (`git status`). */
+interface Tree {
+  /** One entry per changed path; a rename's new path. */
+  paths: string[];
+  untracked: Set<string>;
+}
+
+/**
+ * `git status` without optional locks, so it never writes the index, even to
+ * refresh it (P2). With -z, a rename or copy carries its old path as one more
+ * field, which is not another changed path (P7a).
+ */
+async function workingTree(deps: Deps): Promise<Tree> {
+  const out = await git(deps, [
+    "--no-optional-locks",
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--untracked-files=all",
+  ]);
+  const fields = out.split("\0");
+  const tree: Tree = { paths: [], untracked: new Set() };
+  for (let i = 0; i < fields.length; i++) {
+    const field = fields[i];
+    if (field.length < 4) continue;
+    const xy = field.slice(0, 2);
+    const path = field.slice(3);
+    tree.paths.push(path);
+    if (xy === "??") tree.untracked.add(path);
+    if (xy[0] === "R" || xy[0] === "C") i++;
+  }
+  return tree;
+}
+
+/** A file's first line, reading at most 512 bytes of it. */
+async function firstLine(path: string): Promise<string> {
+  const file = await Deno.open(path, { read: true });
+  try {
+    const buffer = new Uint8Array(512);
+    const n = await file.read(buffer) ?? 0;
+    return new TextDecoder().decode(buffer.subarray(0, n)).split("\n")[0]
+      .replace(/\r$/, "");
+  } finally {
+    file.close();
+  }
+}
+
+/** The file names in a folder of the working tree; none if it is missing. */
+async function filesIn(abs: string): Promise<string[]> {
+  const names: string[] = [];
+  try {
+    for await (const entry of Deno.readDir(abs)) {
+      if (entry.isFile) names.push(entry.name);
+    }
+  } catch (e) {
+    if (!(e instanceof Deno.errors.NotFound)) throw e;
+  }
+  return names.sort();
+}
+
+/**
+ * The handoffs to `recipient` the argument names: every sender's folder of
+ * that name, or for a request number, every sender's `request-<n>-v<m>`
+ * with the highest m. Each has a syn.md in the working tree.
+ */
+async function statusHandoffs(
+  dir: string,
+  recipient: string,
+  handoff: string,
+): Promise<Array<{ from: string; name: string; path: string }>> {
+  if (!/^[0-9]+$/.test(handoff)) {
+    const name = checkName("handoff", handoff);
+    return (await findHandoff(dir, recipient, name)).map((h) => ({
+      ...h,
+      name,
+    }));
+  }
+  const number = Number(handoff);
+  const found: Array<
+    { from: string; name: string; path: string; version: number }
+  > = [];
+  try {
+    for await (const sender of Deno.readDir(`${dir}/${inbox(recipient)}`)) {
+      if (!sender.isDirectory || !sender.name.startsWith("from-")) continue;
+      const from = sender.name.slice("from-".length);
+      for (
+        const name of await foldersIn(
+          `${dir}/${inbox(recipient)}/${sender.name}`,
+        )
+      ) {
+        const m = REQUEST_HANDOFF.exec(name);
+        if (!m || Number(m[1]) !== number) continue;
+        const path = handoffDir(recipient, from, name);
+        if (!(await exists(`${dir}/${path}/syn.md`))) continue;
+        found.push({ from, name, path, version: Number(m[2]) });
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof Deno.errors.NotFound)) throw e;
+  }
+  const top = Math.max(...found.map((h) => h.version));
+  return found.filter((h) => h.version === top)
+    .sort((a, b) => a.from < b.from ? -1 : a.from > b.from ? 1 : 0)
+    .map(({ version: _version, ...h }) => h);
+}
+
+/** The folder names in a folder of the working tree. */
+async function foldersIn(abs: string): Promise<string[]> {
+  const names: string[] = [];
+  for await (const entry of Deno.readDir(abs)) {
+    if (entry.isDirectory) names.push(entry.name);
+  }
+  return names;
+}
+
+/**
+ * One lead terminal as `hc get` shows it, by the rule terminals uses for
+ * live; a separate, read-only lookup, so liveAddress and what startLead and
+ * terminals answer stay as they are (P4).
+ */
+async function leadLook(
+  settings: GlobalArgs,
+  deps: Deps,
+  terminal: string,
+): Promise<LeadStatus> {
+  const out = await deps.hc(["get", terminal, "--json"], LOOK_MS);
+  if (out.code === 3 || out.stderr.includes('"not_found"')) {
+    return { terminal, status: "not found" };
+  }
+  const unknown = (reason: string): LeadStatus => ({
+    terminal,
+    status: "unknown",
+    reason: tidy(oneLine(reason), settings).slice(0, 300),
+  });
+  if (out.code !== 0) {
+    return unknown(
+      `hc get failed: ${
+        (out.stderr || out.stdout).trim() || `exit ${out.code}`
+      }`,
+    );
+  }
+  let t: {
+    state?: unknown;
+    status?: { state?: unknown } | null;
+    title?: unknown;
+    foreground?: { argv?: unknown } | null;
+  };
+  try {
+    t = JSON.parse(out.stdout);
+    if (typeof t !== "object" || t === null) throw new Error("not an object");
+  } catch {
+    return unknown("hc get did not answer in JSON");
+  }
+  const state = typeof t.status?.state === "string"
+    ? t.status.state
+    : undefined;
+  const title = typeof t.title === "string" ? t.title : undefined;
+  const argv = t.foreground?.argv;
+  const first = Array.isArray(argv) && typeof argv[0] === "string"
+    ? argv[0]
+    : "";
+  const program = (first.split("/").at(-1) ?? "").replace(/^-+/, "");
+  const live = t.state === "live" && t.foreground != null &&
+    !SHELLS.has(program);
+  return {
+    terminal,
+    status: live ? "live" : "not live",
+    ...(state === undefined ? {} : { state }),
+    ...(title === undefined ? {} : { title }),
+  };
+}
+
+/** A dated record of the working tree. */
+function dated(
+  path: string,
+  added: Map<string, Added>,
+  tree: Tree,
+): DatedRecord & { at: number } {
+  const by = tree.untracked.has(path) ? undefined : added.get(path);
+  return {
+    name: path.split("/").at(-1) ?? path,
+    path,
+    commit: by?.commit ?? null,
+    date: by?.date ?? null,
+    uncommitted: by === undefined,
+    at: by?.at ?? Number.POSITIVE_INFINITY,
+  };
+}
+
+const recordWord = (r: DatedRecord) =>
+  r.uncommitted ? `${r.name} uncommitted` : `${r.name} ${r.date} (${r.commit})`;
+
+/** A lead's line after "lead <terminal>: ". */
+function leadState(l: LeadStatus): string {
+  if (l.status === "live") {
+    return [
+      "live",
+      ...(l.state ? [l.state] : []),
+      ...(l.title ? [JSON.stringify(l.title)] : []),
+    ].join(", ");
+  }
+  if (l.status === "unknown") return `unknown (${l.reason})`;
+  return l.status;
+}
+
+/** The lead in example 3's words: "lead t1 is live (working, "x")". */
+function leadSentence(l: LeadStatus): string {
+  if (l.status === "live") {
+    const more = [
+      ...(l.state ? [l.state] : []),
+      ...(l.title ? [JSON.stringify(l.title)] : []),
+    ];
+    return `lead ${l.terminal} is live${
+      more.length ? ` (${more.join(", ")})` : ""
+    }`;
+  }
+  if (l.status === "unknown") {
+    return `lead ${l.terminal} is unknown (${l.reason})`;
+  }
+  return `lead ${l.terminal} is ${l.status}`;
+}
+
+/** One handoff's status block. */
+async function handoffStatus(
+  settings: GlobalArgs,
+  deps: Deps,
+  recipient: string,
+  h: { from: string; name: string; path: string },
+  tree: Tree,
+  heading: string,
+): Promise<HandoffStatus> {
+  const dir = settings.exchangeDir;
+  const box = outbox(recipient);
+  const prefix = `${h.name}-`;
+  const added = await addedBy(deps, [
+    `${h.path}/`,
+    `:(glob)${box}/${prefix}*`,
+  ]);
+  const stage = (await stateOf(`${dir}/${h.path}`)) ?? "open";
+  const inFolder = await filesIn(`${dir}/${h.path}`);
+  const present = new Set(inFolder);
+  const records = STAGE_FILES.filter((f) => present.has(f)).map((f) => {
+    const { at: _at, ...r } = dated(`${h.path}/${f}`, added, tree);
+    return r;
+  });
+
+  // Questions, decisions and receipts, as the working tree has them (P7d).
+  const counts = { question: 0, decision: 0, receipt: 0 };
+  const asked: number[] = [];
+  const decided = new Set<number>();
+  const uncommittedNotes: string[] = [];
+  for (const name of inFolder) {
+    const m = NOTE_FILE.exec(name);
+    if (!m) continue;
+    const kind = m[1] as keyof typeof counts;
+    counts[kind]++;
+    if (dated(`${h.path}/${name}`, added, tree).uncommitted) {
+      uncommittedNotes.push(name);
+    }
+    if (kind === "question") asked.push(Number(m[2]));
+    if (kind === "decision") {
+      const text = await Deno.readTextFile(`${dir}/${h.path}/${name}`);
+      const a = ANSWERS.exec(text.split(/\r?\n/)[1] ?? "");
+      if (a) decided.add(Number(a[1]));
+    }
+  }
+  const unanswered = asked.sort((a, b) => a - b).filter((n) => !decided.has(n));
+
+  // The lead record and each terminal it names, looked up together.
+  const recordPath = `${box}/${h.name}-lead.md`;
+  let leadRecord: string | null = null;
+  let terminals: string[] = [];
+  if (await exists(`${dir}/${recordPath}`)) {
+    leadRecord = recordPath;
+    const lines = (await Deno.readTextFile(`${dir}/${recordPath}`)).split(
+      /\r?\n/,
+    );
+    terminals = [
+      ...new Set(
+        lines.map((l) => RECORD_LINE.exec(l)?.[1]).filter((t) =>
+          t !== undefined && ADDRESS.test(t)
+        ) as string[],
+      ),
+    ];
+  }
+  const leads = await Promise.all(
+    terminals.map((t) => leadLook(settings, deps, t)),
+  );
+
+  // out/ records and their verdicts.
+  const outs = (await filesIn(`${dir}/${box}`))
+    .filter((n) => n.startsWith(prefix))
+    .map((n) => dated(`${box}/${n}`, added, tree));
+  // The latest file per kind and round, by the date of the commit that
+  // added it (uncommitted counts as newest), then by name; and each kind's
+  // first verdict, which orders the kinds.
+  const latest = new Map<
+    string,
+    Parsed & { file: string; at: number; name: string }
+  >();
+  const firstAt = new Map<string, number>();
+  for (const r of outs) {
+    const v = verdictName(r.name.slice(prefix.length));
+    if (!v) continue;
+    firstAt.set(v.kind, Math.min(firstAt.get(v.kind) ?? Infinity, r.at));
+    const key = `${v.kind}\0${v.round}`;
+    const was = latest.get(key);
+    if (!was || r.at > was.at || (r.at === was.at && r.name > was.name)) {
+      latest.set(key, { ...v, file: r.path, at: r.at, name: r.name });
+    }
+  }
+  const chosen = [...latest.values()].sort((a, b) =>
+    (firstAt.get(a.kind) ?? 0) - (firstAt.get(b.kind) ?? 0) ||
+    (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0) ||
+    (a.round ?? 0) - (b.round ?? 0)
+  );
+  const verdicts: VerdictStatus[] = [];
+  for (const v of chosen) {
+    const m = VERDICT_LINE.exec(await firstLine(`${dir}/${v.file}`));
+    verdicts.push({
+      kind: v.kind,
+      round: v.round,
+      verdict: m ? (m[1] as "PASS" | "FAIL") : "unreadable",
+      file: v.file,
+    });
+  }
+  const shown = new Map<string, VerdictStatus>();
+  for (const v of verdicts) {
+    const was = shown.get(v.kind);
+    if (!was || (v.round ?? 0) >= (was.round ?? 0)) shown.set(v.kind, v);
+  }
+  const verdictWords = [...shown.values()].map((v) =>
+    `${v.kind}${v.round === null ? "" : ` r${v.round}`} ${v.verdict}`
+  );
+
+  // The exchange's working tree.
+  const under = tree.paths.filter((p) =>
+    p.startsWith(`${h.path}/`) || p.startsWith(`${box}/${prefix}`)
+  ).sort();
+  const exchange = {
+    clean: tree.paths.length === 0,
+    changed: tree.paths.length,
+    underHandoff: under,
+  };
+
+  const lines = {
+    stage: `${heading}: ${stage}`,
+    records: `- ${records.map(recordWord).join(", ")}`,
+    notes: `- questions ${counts.question}, decisions ${counts.decision}${
+      counts.receipt ? `, receipts ${counts.receipt}` : ""
+    }, unanswered ${unanswered.length ? unanswered.join(", ") : "none"}${
+      uncommittedNotes.length
+        ? `; uncommitted: ${uncommittedNotes.join(", ")}`
+        : ""
+    }`,
+    lead: leadRecord === null
+      ? ["- lead: no lead record"]
+      : leads.length === 0
+      ? [`- lead: ${leadRecord} names no terminal`]
+      : leads.map((l) => `- lead ${l.terminal}: ${leadState(l)}`),
+    out: `- out/ records ${outs.length}${
+      verdictWords.length ? `; latest verdicts: ${verdictWords.join(", ")}` : ""
+    }`,
+    exchange: `- exchange: ${
+      exchange.clean
+        ? "clean"
+        : `${exchange.changed} changed path${
+          exchange.changed === 1 ? "" : "s"
+        }, ${
+          under.length
+            ? `under this handoff: ${under.join(", ")}`
+            : "none under this handoff"
+        }`
+    }`,
+  };
+  const leadText = `${heading}: ${
+    leadRecord === null
+      ? "no lead record"
+      : leads.length === 0
+      ? `${leadRecord} names no terminal`
+      : leads.map(leadSentence).join("; ")
+  }.`;
+  return {
+    to: recipient,
+    from: h.from,
+    name: h.name,
+    path: h.path,
+    stage,
+    records,
+    notes: {
+      questions: counts.question,
+      decisions: counts.decision,
+      receipts: counts.receipt,
+      unanswered,
+      uncommitted: uncommittedNotes,
+    },
+    leadRecord,
+    leads,
+    outRecords: outs.map(({ at: _at, ...r }) => r),
+    verdicts,
+    exchange,
+    text: [
+      lines.stage,
+      lines.records,
+      lines.notes,
+      ...lines.lead,
+      lines.out,
+      lines.exchange,
+    ].join("\n"),
+    shortText: [lines.stage, ...lines.lead, lines.out, lines.exchange].join(
+      "\n",
+    ),
+    leadText,
+  };
+}
+
+/**
+ * One handoff's whole picture (request 2773c288 v1, ADR-0017): its stage
+ * and records with the commits that added them, its notes, each terminal
+ * its lead record names as `hc get` shows it, its out/ records with the
+ * latest verdict per kind and round, and the exchange's working tree. It
+ * runs only git read commands (log and status without optional locks) and
+ * `hc get`; it writes nothing. Nothing found gives the whenEmpty line.
+ */
+export async function status(
+  args: z.input<typeof StatusArgsSchema>,
+  settings: GlobalArgs,
+  deps: Deps = behaviour.deps(settings),
+): Promise<Answer> {
+  const parsed = StatusArgsSchema.parse(args);
+  const recipient = checkName("to", parsed.to);
+  const asked = String(parsed.handoff).trim().toLowerCase();
+  try {
+    const found = await statusHandoffs(settings.exchangeDir, recipient, asked);
+    if (found.length === 0) return { items: [], text: STATUS_EMPTY };
+    const tree = await workingTree(deps);
+    const blocks: HandoffStatus[] = [];
+    for (const h of found) {
+      const heading = `${recipient}/${h.name}${
+        found.length > 1 ? ` (from ${h.from})` : ""
+      }`;
+      blocks.push(
+        await handoffStatus(settings, deps, recipient, h, tree, heading),
+      );
+    }
+    return {
+      items: blocks.map((b) => ({
+        to: b.to,
+        from: b.from,
+        name: b.name,
+        path: b.path,
+        state: b.stage,
+      })),
+      text: blocks.map((b) => b.text).join("\n"),
+      status: blocks,
+    };
+  } catch (e) {
+    throw new Error(
+      tidy(e instanceof Error ? e.message : String(e), settings),
+    );
+  }
+}
+
 // ------------------------------------------------------------------ model
 
 /** What the methods call. Tests swap these to check the wiring. */
@@ -3407,6 +4066,7 @@ export const behaviour = {
   handAndStartLead,
   terminals,
   giveTab,
+  status,
   deps: realDeps,
   suffix,
 };
@@ -3426,13 +4086,14 @@ async function writeResult(
   args: Record<string, unknown>,
   answer: Promise<Answer>,
 ) {
-  const { items, text, terminals, round } = await answer;
+  const { items, text, terminals, round, status } = await answer;
   const result: Result = {
     args,
     items,
     text,
     ...(terminals ? { terminals } : {}),
     ...(round ? { round } : {}),
+    ...(status ? { status } : {}),
     ranAt: new Date().toISOString(),
   };
   const handle = await context.writeResource("result", "result", result);
@@ -3442,7 +4103,7 @@ async function writeResult(
 /** The `@puddleworks/agent-exchange` model. */
 export const model = {
   type: "@puddleworks/agent-exchange",
-  version: "2026.12.28.1",
+  version: "2026.12.30.1",
   globalArguments: GlobalArgsSchema,
   upgrades: [
     {
@@ -3545,6 +4206,12 @@ export const model = {
       toVersion: "2026.12.28.1",
       description:
         "Tests and docs for version 3 of request 44e19b0f; the Git exchange and the queue behave as in 2026.12.27.6. No setting changes.",
+      upgradeAttributes: (old: Record<string, unknown>) => old,
+    },
+    {
+      toVersion: "2026.12.30.1",
+      description:
+        "Add status, which reports one handoff's stage, notes, lead liveness, out/ records with their latest verdicts and the exchange's working tree, read only, with three recipes. No setting changes.",
       upgradeAttributes: (old: Record<string, unknown>) => old,
     },
   ],
@@ -3695,6 +4362,16 @@ export const model = {
         context: MethodContext,
       ) =>
         writeResult(context, args, behaviour.giveTab(args, context.globalArgs)),
+    },
+    status: {
+      description:
+        "One handoff's whole picture, read only: its stage (open, claimed, closed or cancelled) with the commit and date of each of syn.md, syn-ack.md, ack.md and cancel.md; its questions, decisions and receipts, with the unanswered questions by number; each terminal its lead record names, live, not live, not found or unknown by hc get; its out/ records with the latest verdict per review kind and round; and whether the exchange's working tree is clean. handoff is a folder name, such as request-791-v1, or a Capture request number, meaning its handoff with the highest version. It runs only git read commands and hc get.",
+      arguments: StatusArgsSchema,
+      execute: (
+        args: z.input<typeof StatusArgsSchema>,
+        context: MethodContext,
+      ) =>
+        writeResult(context, args, behaviour.status(args, context.globalArgs)),
     },
     invokeAndParse: {
       description:

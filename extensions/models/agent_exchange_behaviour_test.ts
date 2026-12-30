@@ -3587,7 +3587,7 @@ Deno.test("L1: the start-lead recipe shows the text, says the agreed whenEmpty a
   ) as { workflows: string[]; version: string; additionalFiles: string[] };
   assert(manifest.workflows.includes(START_LEAD));
   assertEquals(manifest.version, model.version);
-  assertEquals(model.version, "2026.12.28.1");
+  assertEquals(model.version, "2026.12.30.1");
   assert(
     manifest.additionalFiles.includes("agent-exchange.app-definition.json"),
   );
@@ -3619,7 +3619,7 @@ Deno.test("the app definition lists every setting, none sensitive", async () => 
   }
 });
 
-Deno.test("a desk on a published version upgrades to 2026.12.28.1 with its settings unchanged", () => {
+Deno.test("a desk on a published version upgrades to 2026.12.30.1 with its settings unchanged", () => {
   const upgrades = (model as {
     upgrades?: {
       toVersion: string;
@@ -3646,9 +3646,10 @@ Deno.test("a desk on a published version upgrades to 2026.12.28.1 with its setti
     "2026.12.27.4",
     "2026.12.27.5",
     "2026.12.27.6",
+    "2026.12.28.1",
     model.version,
   ]);
-  assertEquals(model.version, "2026.12.28.1");
+  assertEquals(model.version, "2026.12.30.1");
   const old = {
     exchangeDir: "/srv/exchange",
     captureRepoDir: "/srv/desk",
