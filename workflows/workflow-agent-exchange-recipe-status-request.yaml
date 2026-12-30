@@ -1,0 +1,33 @@
+id: 468ab352-c56f-4809-b0e2-a81087cf2be3
+name: "@puddleworks/agent-exchange-recipe-status-request"
+description: >-
+  How is request N's handoff doing: the stage of request N's handoff with the
+  highest version, its lead's liveness, its out/ records with the latest
+  verdicts and whether the exchange's working tree is clean. It only reads:
+  git read commands in the exchange and hc get, and never a model. The
+  puddlerouterRecipe tag is the recipe puddlerouter reads: the phrasing it
+  matches (a regex that must match the whole turn), the data to show and how.
+  It calls the same method as this workflow's one step.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+  puddlerouterRecipe: '{"id":"agent-exchange-status-request","extension":"@puddleworks/agent-exchange","pattern":"^how(?:[''’]s| is) (?:request )?#?([1-9][0-9]*)(?:[''’]?s)? handoff doing(?: ?[?.!]+)?$","dataName":"result","inputs":{"handoff":{"capture":1,"as":"int"}},"each":{"path":"status","line":"{shortText}"},"template":"{lines}","empty":"No handoff by that name or request number in the exchange.","source":{"url":"http://127.0.0.1:3002/requests/2773c288-90fb-493f-8443-928bfc3dae40","version":1}}'
+inputs:
+  type: object
+  properties:
+    handoff:
+      type: integer
+      description: "The Capture request number, such as 791: its handoff with the highest version."
+  required:
+    - handoff
+jobs:
+  - name: main
+    steps:
+      - name: status
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: status
+          inputs:
+            handoff: ${{ inputs.handoff }}

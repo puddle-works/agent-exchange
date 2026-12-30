@@ -1,0 +1,34 @@
+id: 9ac9c369-9bb5-4054-8b96-6adb4fb95320
+name: "@puddleworks/agent-exchange-recipe-status"
+description: >-
+  Status of handoff <name>, such as request-791-v1 (or a request number): its
+  stage with the commit and date of each record, its questions, decisions and
+  receipts, its lead's liveness, its out/ records with the latest verdicts and
+  whether the exchange's working tree is clean. It only reads: git read
+  commands in the exchange and hc get, and never a model. The
+  puddlerouterRecipe tag is the recipe puddlerouter reads: the phrasing it
+  matches (a regex that must match the whole turn), the data to show and how.
+  It calls the same method as this workflow's one step.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+  puddlerouterRecipe: '{"id":"agent-exchange-status","extension":"@puddleworks/agent-exchange","pattern":"^(?:what(?:[''’]s| is) the )?status of (?:the )?handoff ([a-z0-9][a-z0-9._-]*)(?: ?[?.!]+)?$","dataName":"result","inputs":{"handoff":{"capture":1,"as":"word"}},"each":{"path":"status","line":"{text}"},"template":"{lines}","empty":"No handoff by that name or request number in the exchange.","source":{"url":"http://127.0.0.1:3002/requests/2773c288-90fb-493f-8443-928bfc3dae40","version":1}}'
+inputs:
+  type: object
+  properties:
+    handoff:
+      type: string
+      description: "The handoff's folder name, such as request-791-v1, or a Capture request number, such as 791."
+  required:
+    - handoff
+jobs:
+  - name: main
+    steps:
+      - name: status
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: status
+          inputs:
+            handoff: ${{ inputs.handoff }}

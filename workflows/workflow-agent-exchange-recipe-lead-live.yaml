@@ -1,0 +1,33 @@
+id: a851a39f-c334-47f9-941b-1c20e84bb6f3
+name: "@puddleworks/agent-exchange-recipe-lead-live"
+description: >-
+  Is the lead on request N live: one line for request N's handoff with the
+  highest version, naming each terminal its lead record names as live (with
+  its state and title), not live, not found or unknown. It only reads: git
+  read commands in the exchange and hc get, and never a model. The
+  puddlerouterRecipe tag is the recipe puddlerouter reads: the phrasing it
+  matches (a regex that must match the whole turn), the data to show and how.
+  It calls the same method as this workflow's one step.
+version: 1
+tags:
+  maxReruns: "3"
+  maxWallClock: "2m"
+  puddlerouterRecipe: '{"id":"agent-exchange-lead-live","extension":"@puddleworks/agent-exchange","pattern":"^is the lead (?:on|for) (?:request )?#?([1-9][0-9]*) (?:live|alive)(?: ?[?.!]+)?$","dataName":"result","inputs":{"handoff":{"capture":1,"as":"int"}},"each":{"path":"status","line":"{leadText}"},"template":"{lines}","empty":"No handoff by that name or request number in the exchange.","source":{"url":"http://127.0.0.1:3002/requests/2773c288-90fb-493f-8443-928bfc3dae40","version":1}}'
+inputs:
+  type: object
+  properties:
+    handoff:
+      type: integer
+      description: "The Capture request number, such as 791: its handoff with the highest version."
+  required:
+    - handoff
+jobs:
+  - name: main
+    steps:
+      - name: status
+        task:
+          type: model_method
+          modelIdOrName: agent-exchange-model
+          methodName: status
+          inputs:
+            handoff: ${{ inputs.handoff }}
