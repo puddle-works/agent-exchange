@@ -13,7 +13,7 @@ version: 1
 tags:
   maxReruns: "3"
   maxWallClock: "2m"
-  puddlerouterRecipe: '{"id":"agent-exchange-status","extension":"@puddleworks/agent-exchange","pattern":"^(?:what(?:[''’]s| is) the )?status of (?:the )?handoff ([a-z0-9][a-z0-9._-]*)(?: ?[?.!]+)?$","dataName":"result","inputs":{"handoff":{"capture":1,"as":"word"}},"each":{"path":"status","line":"{text}"},"template":"{lines}","empty":"No handoff by that name or request number in the exchange.","source":{"url":"http://127.0.0.1:3002/requests/2773c288-90fb-493f-8443-928bfc3dae40","version":1}}'
+  puddlerouterRecipe: '{"id":"agent-exchange-status","extension":"@puddleworks/agent-exchange","pattern":"^(?:what(?:[''’]s| is) the )?status of (?:the )?handoff ([a-z0-9](?:[a-z0-9._-]*[a-z0-9])?)(?: ?[?.!]+)?$","dataName":"result","inputs":{"handoff":{"capture":1,"as":"word"}},"each":{"path":"status","line":"{text}"},"template":"{lines}","empty":"No handoff by that name or request number in the exchange.","source":{"url":"http://127.0.0.1:3002/requests/2773c288-90fb-493f-8443-928bfc3dae40","version":1}}'
 inputs:
   type: object
   properties:

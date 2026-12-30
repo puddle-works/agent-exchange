@@ -557,6 +557,48 @@ Deno.test("AC3: hc missing is unknown, with the reason and no home path", async 
   }
 });
 
+Deno.test("AC3: a lead's title is written without home or exchange paths, on one line", async () => {
+  const dir = await exchange();
+  await withLead(dir, "request-1-v1", ["t1"]);
+  const home = (Deno.env.get("HOME") ?? "/home/someone").replace(/\/+$/, "");
+  const { hc } = fakeHc({
+    t1: terminal(
+      "t1",
+      CLAUDE,
+      "working",
+      `build in ${home}/dev/x and ${dir}\nnext`,
+    ),
+  });
+  const s =
+    (await status({ handoff: "request-1-v1" }, settings(dir), deps(dir, hc)))
+      .status![0];
+  const want = "build in ~/dev/x and the exchange next";
+  assertEquals(s.leads[0].title, want);
+  assertEquals(s.text.split("\n")[3], `- lead t1: live, working, "${want}"`);
+  assertEquals(s.text.includes(home + "/"), false, s.text);
+  assertEquals(s.leadText.includes(home + "/"), false, s.leadText);
+});
+
+Deno.test("AC5: a failing working-tree read names git status", async () => {
+  const dir = await exchange();
+  await handoff(dir, "request-1-v1", "open");
+  const real = deps(dir);
+  const failing: Deps = {
+    ...real,
+    git: (args, ms) =>
+      args.includes("status")
+        ? Promise.resolve({ code: 128, stdout: "", stderr: "broken" })
+        : real.git(args, ms),
+  };
+  let said = "";
+  try {
+    await status({ handoff: "request-1-v1" }, settings(dir), failing);
+  } catch (e) {
+    said = (e as Error).message;
+  }
+  assertMatch(said, /^git status failed in the exchange: broken/);
+});
+
 Deno.test("AC3: a git refusal names the exchange, not its path", async () => {
   const dir = await exchange();
   await handoff(dir, "request-1-v1", "open");
@@ -963,6 +1005,9 @@ Deno.test("AC7: each example phrase reaches only its own new recipe, with its ca
       "request-791-v1",
     ],
     ["status of handoff 791", STATUS, "791"],
+    ["status of handoff request-791-v1.", STATUS, "request-791-v1"],
+    ["status of handoff request-791-v1...", STATUS, "request-791-v1"],
+    ["status of handoff 791.", STATUS, "791"],
     ["how is request 791's handoff doing", STATUS_REQUEST, "791"],
     ["How’s request #791’s handoff doing?", STATUS_REQUEST, "791"],
     ["how is 791s handoff doing", STATUS_REQUEST, "791"],
