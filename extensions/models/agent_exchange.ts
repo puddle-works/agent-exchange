@@ -805,7 +805,9 @@ async function git(deps: Deps, args: string[]): Promise<string> {
   const out = await deps.git(args);
   if (out.code !== 0) {
     throw new Error(
-      `git ${args[0]} failed in the exchange: ${
+      `git ${
+        args.find((a) => !a.startsWith("-")) ?? args[0]
+      } failed in the exchange: ${
         (out.stderr || out.stdout).trim().slice(0, 400)
       }`,
     );
@@ -3741,7 +3743,10 @@ async function leadLook(
   const state = typeof t.status?.state === "string"
     ? t.status.state
     : undefined;
-  const title = typeof t.title === "string" ? t.title : undefined;
+  // A title is whatever the program set: keep paths out of it (C2).
+  const title = typeof t.title === "string"
+    ? tidy(oneLine(t.title), settings)
+    : undefined;
   const argv = t.foreground?.argv;
   const first = Array.isArray(argv) && typeof argv[0] === "string"
     ? argv[0]
